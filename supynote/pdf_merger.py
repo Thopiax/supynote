@@ -80,6 +80,8 @@ def merge_pdfs_by_date(directory: Path, time_range: str = "all") -> None:
         cutoff = now - timedelta(days=14)
     elif time_range == "month":
         cutoff = now - timedelta(days=30)
+    elif time_range == "year":
+        cutoff = now - timedelta(days=365)
     else:
         cutoff = None  # Include all files
     

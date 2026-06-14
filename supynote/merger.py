@@ -24,7 +24,7 @@ class MergeConfig:
     """Configuration for merging operations."""
     pdf_output_dir: str = "pdfs"  # Changed from "pdf_notes" to match new structure
     markdown_output_dir: str = "markdowns"  # Changed from "markdown_notes" to match new structure
-    time_range: str = "all"  # week, 2weeks, month, all
+    time_range: str = "all"  # week, 2weeks, month, year, all
     merge_by_date: bool = True
     merge_only_timestamped: bool = True  # Only merge files with timestamp names (YYYYMMDD_HHMMSS)
     journals_dir: Optional[Path] = None  # Optional directory to copy markdown files to
@@ -90,6 +90,8 @@ class DateBasedMerger:
             return now - timedelta(days=14)
         elif self.config.time_range == "month":
             return now - timedelta(days=30)
+        elif self.config.time_range == "year":
+            return now - timedelta(days=365)
         return None
     
     def _group_files_by_date(self, files: List[Path]) -> tuple[Dict[str, List[Tuple[Path, datetime]]], int, List[Path]]:
@@ -553,6 +555,18 @@ class DateBasedMerger:
             if self.config.pdf_output_dir not in str(f) and
                self.config.markdown_output_dir not in str(f)
         ]
+
+        # Filter by time range (note content date, mtime fallback) — matches merge/download semantics
+        cutoff = self._get_time_cutoff()
+        if cutoff:
+            before = len(note_files)
+            note_files = [
+                f for f in note_files
+                if (d := self._extract_date_from_file(f)) is None or d >= cutoff
+            ]
+            skipped = before - len(note_files)
+            if skipped:
+                print(f"⏭️  Skipped {skipped} files outside {self.config.time_range} range")
 
         results = {
             'files_with_text': [],
