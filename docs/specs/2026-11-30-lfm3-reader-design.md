@@ -65,9 +65,9 @@ merge ─▶ _extract_text_from_note(note)
 |---|---|---|
 | `readers/lfm3/read.py` | JSONL in `{"id", "png" (path), "vocab": [..]?}`, JSONL out `{"id", "text", "s"}`. The no-think prefill, `max_new_tokens=600`, `repetition_penalty=1.1`, greedy, as in `quill/scratch/lfm3/nothink.py` | torch, transformers 5.21 |
 | `supynote/reading/render.py` | `render_page(notebook, index) -> PIL.Image` | supernotelib, PIL |
-| `supynote/reading/cache.py` | `PageCache(path)`: `due()`, `get()`, `put()`, stdlib `sqlite3` | — |
+| `supynote/reading/cache.py` | `PageCache(path)`: `due()`, `get()`, `put()`, stdlib `sqlite3` | stdlib |
 | `supynote/reading/lfm3.py` | `Lfm3Reader.read(images, vocab) -> list[str]`: writes temp PNGs, runs the subprocess, applies the guards | subprocess |
-| `supynote/reading/vocab.py` | `load_vocab(path) -> list[str]`, `count_terms(text, vocab) -> int` | — |
+| `supynote/reading/vocab.py` | `load_vocab(path) -> list[str]`, `count_terms(text, vocab) -> int` | stdlib |
 | `merger._extract_text_from_note` | Orchestrates the above. Its output (one string per page, `None` if empty) is unchanged | the units above |
 
 ## Testing
