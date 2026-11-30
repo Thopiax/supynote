@@ -74,7 +74,6 @@ merge ─▶ _extract_text_from_note(note)
 ## Testing
 
 - Unit tests (no torch): cache due/hit/miss and reader upgrade; both guards, with a fake reader that returns junk or a list dump; fallback to device text when the subprocess exits non-zero; `count_terms` with accents and multi-word terms (`New York`, `Café de Flore`).
-- Python 3.8 floor (`requires-python >= 3.8.1`): every new module starts with `from __future__ import annotations`, and no 3.10+ syntax (`match`, `X | Y` at runtime).
 - Default unchanged: with `SUPYNOTE_READER` unset, `merge` output is byte-identical to before, and no subprocess is spawned.
 - Manual smoke run: `SUPYNOTE_READER=lfm3 supynote merge` on a dir holding 3 notes, then check that the markdown has text for a page with no device text.
 - Never commit fixtures containing real page content or vocab. Fixtures are synthetic.
