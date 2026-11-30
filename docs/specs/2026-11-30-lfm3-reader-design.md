@@ -64,7 +64,7 @@ merge ─▶ _extract_text_from_note(note)
 
 | Unit | Does | Depends on |
 |---|---|---|
-| `readers/lfm3/read.py` | JSONL in `{"id", "png" (path), "vocab": [..]?}`, JSONL out `{"id", "text", "s"}`. The no-think prefill, `max_new_tokens=600`, `repetition_penalty=1.1`, greedy, as in `quill/scratch/lfm3/nothink.py` | torch, transformers 5.21 |
+| `readers/lfm3/read.py` | JSONL in `{"id", "png" (path), "vocab": [..]?}`, JSONL out `{"id", "text", "s"}`. The no-think prefill, `max_new_tokens=600`, `repetition_penalty=1.1`, greedy decoding, with an empty think block prefilled so the model answers directly | torch, transformers 5.21 |
 | `supynote/reading/render.py` | `render_page(notebook, index) -> PIL.Image` | supernotelib, PIL |
 | `supynote/reading/cache.py` | `PageCache(path)`: `due()`, `get()`, `put()`, stdlib `sqlite3` | stdlib |
 | `supynote/reading/lfm3.py` | `Lfm3Reader.read(images, vocab) -> list[str]`: writes temp PNGs, runs the subprocess, applies the guards | subprocess |
