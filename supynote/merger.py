@@ -217,27 +217,43 @@ class DateBasedMerger:
         self._print_summary(output_dir)
     
     def _extract_text_from_note(self, note_path: Path) -> Optional[List[str]]:
-        """Extract text content from a .note file, returning pages as separate list items."""
+        """Extract recognized text per page from a .note file.
+
+        Decodes each page's on-device recognition layer directly instead of
+        going through supernotelib's `TextConverter.convert()`. That converter
+        returns None for the *entire* note unless the header's FILE_RECOGN_TYPE
+        == '1' (`is_realtime_recognition()`) and each page's status equals a
+        specific RECOGNSTATUS code. Firmware updates change those values, so
+        notes with perfectly good recognized text were silently dropped and the
+        date produced an empty markdown. The recognition blob is the same data
+        the converter reads — we just don't gate on the flag/status codes; if it
+        decodes to text, it's recognized.
+        """
         if not SUPERNOTELIB_AVAILABLE:
             return None
 
         try:
             notebook = sn.load_notebook(str(note_path))
-            converter = sn.converter.TextConverter(notebook)
+            decoder = sn.converter.Decoder.TextDecoder()
 
             all_pages = []
-            total_pages = notebook.get_total_pages()
-
-            for page_num in range(total_pages):
+            for page_num in range(notebook.get_total_pages()):
                 try:
-                    page_text = converter.convert(page_num)
-                    if page_text:
-                        all_pages.append(page_text)
-                except:
+                    page = notebook.get_page(page_num)
+                    elements = decoder.decode(page.get_recogn_text())
+                    if not elements:
+                        continue
+                    # Decoder returns one {'label','y'} per recognized text
+                    # element; top-to-bottom order is the reading order.
+                    elements.sort(key=lambda e: e['y'])
+                    text = '\n'.join(e['label'] for e in elements if e['label'].strip())
+                    if text.strip():
+                        all_pages.append(text)
+                except Exception:
                     continue
 
             return all_pages if all_pages else None
-        except:
+        except Exception:
             return None
 
     def _detect_moments(self, pages: List[str]) -> List[Tuple[Optional[str], List[str]]]:
@@ -459,28 +475,38 @@ class DateBasedMerger:
                             markdown_content.append(bullets)
 
             # Write markdown file
+            content = '\n'.join(markdown_content)
+            if not content.strip():
+                # No recognized text for this date (pages lack on-device text
+                # recognition, or the .note failed to parse). Skip rather than
+                # write a 0-byte file that clobbers a previously-good entry.
+                print(f"  ⏭️ No recognized text for {date_str}.md, skipping (kept existing)")
+                continue
             try:
                 with open(output_file, 'w', encoding='utf-8') as f:
                     # Join with single newline between sections
-                    f.write('\n'.join(markdown_content))
+                    f.write(content)
                 if self.config.verbose:
                     print(f"✅ Created {output_file.name}")
 
-                # Copy to journals directory if configured (and output isn't already there)
+                # Mirror into the journals dir if configured. This is a mirror
+                # of the freshly-derived markdown (guaranteed non-empty by the
+                # guard above), so always overwrite. The old `not exists() or
+                # force` gate meant a sync that refreshed recognition never
+                # reached the vault if a stale/empty file already sat there —
+                # the good text stayed stranded in the cache.
                 if self.config.journals_dir:
                     journals_path = Path(self.config.journals_dir)
                     if output_file.parent.resolve() == journals_path.resolve():
                         pass  # Already written directly to journals_dir
                     elif journals_path.exists():
+                        import shutil
                         journal_file = journals_path / output_file.name
-                        if not journal_file.exists() or self.config.force:
-                            import shutil
-                            shutil.copy2(output_file, journal_file)
-                            action = "Overwrote" if journal_file.exists() else "Copied to"
-                            if self.config.verbose:
-                                print(f"  📔 {action} journals: {journal_file}")
-                        elif self.config.verbose:
-                            print(f"  ⏭️ Journal entry already exists: {journal_file.name}")
+                        existed = journal_file.exists()
+                        shutil.copy2(output_file, journal_file)
+                        if self.config.verbose:
+                            action = "Overwrote" if existed else "Copied to"
+                            print(f"  📔 {action} journals: {journal_file}")
                     else:
                         print(f"  ⚠️ Journals directory not found: {journals_path}")
             except Exception as e:
