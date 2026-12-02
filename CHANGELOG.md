@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.10.0] - 2026-12-02
 
 ### Added
 - Opt-in LFM3 reader: `SUPYNOTE_READER=lfm3 supynote merge` reads every page locally with LFM3-VL-2B via mlx-vlm (8-bit MLX weights, no remote code; Apple Silicon, needs `uv`; run from a repo checkout, not the PyPI wheel). Reads are cached by ink hash in `~/.cache/supynote/pages.sqlite`. Optional vocabulary of proper nouns in `~/.config/supynote/vocab.txt` (`SUPYNOTE_VOCAB`). `merge --reread` ignores the cache. Vocab lines may be `Term <- Miss1, Miss2` to correct recurring misreadings in the output (cache keeps raw reads).
