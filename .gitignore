@@ -185,3 +185,4 @@ data/
 examples/automation/.env
 examples/automation/*.plist
 examples/**/*.swp
+readers/lfm3/.venv/
