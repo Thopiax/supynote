@@ -10,7 +10,7 @@ from typing import Optional
 from .vocab import count_terms
 
 PROMPT_VERSION = 1
-READER_ID = f"lfm3-vl-2b@{PROMPT_VERSION}"
+READER_ID = f"lfm3-vl-2b-mlx8@{PROMPT_VERSION}"
 DEFAULT_PROJECT = Path(
     os.environ.get("SUPYNOTE_LFM3_PROJECT", Path(__file__).resolve().parents[2] / "readers" / "lfm3")
 )

@@ -1,6 +1,6 @@
 from supynote.reading.cache import PageCache
 
-R = "lfm3-vl-2b@1"
+from supynote.reading.lfm3 import READER_ID as R
 
 
 def test_unknown_page_is_due(tmp_path):

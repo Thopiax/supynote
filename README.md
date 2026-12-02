@@ -235,7 +235,7 @@ This creates a date-based journal structure ideal for markdown-based note-taking
 
 ## Local reader (opt-in)
 
-Set `SUPYNOTE_READER=lfm3` to have `supynote merge` read every page on your Mac with LFM3-VL-2B instead of using the device's own recognition. Without it, nothing changes.
+Set `SUPYNOTE_READER=lfm3` to have `supynote merge` read every page on your Mac with LFM3-VL-2B (mlx-vlm, 8-bit weights) instead of using the device's own recognition. Without it, nothing changes.
 
 - Needs a repo checkout (the reader lives in `readers/lfm3`, outside the PyPI wheel), `uv`, and Apple Silicon.
 - Optional vocabulary: `~/.config/supynote/vocab.txt` (or `SUPYNOTE_VOCAB`), one proper noun per line, `#` for comments. Example lines: `Ada Lovelace`, `New York`.
