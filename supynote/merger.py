@@ -23,7 +23,7 @@ except ImportError:
 
 from supynote.reading.cache import DEFAULT_CACHE, PageCache
 from supynote.reading.lfm3 import READER_ID, Lfm3Reader, ReaderUnavailable
-from supynote.reading.vocab import load_vocab
+from supynote.reading.vocab import apply_corrections, load_corrections, load_vocab
 
 
 @dataclass
@@ -52,6 +52,7 @@ class DateBasedMerger:
         self._page_cache = None
         self._lfm3 = None
         self._vocab_list = None
+        self._corrections = None
         self._lfm3_dead = None
         self._pages_read = 0
 
@@ -65,11 +66,19 @@ class DateBasedMerger:
             self._lfm3 = Lfm3Reader()
         return self._lfm3
 
+    def _vocab_file(self) -> Path:
+        default = Path.home() / ".config" / "supynote" / "vocab.txt"
+        return self.config.vocab_path or Path(os.environ.get("SUPYNOTE_VOCAB", default))
+
     def _vocab(self):
         if self._vocab_list is None:
-            default = Path.home() / ".config" / "supynote" / "vocab.txt"
-            self._vocab_list = load_vocab(self.config.vocab_path or Path(os.environ.get("SUPYNOTE_VOCAB", default)))
+            self._vocab_list = load_vocab(self._vocab_file())
         return self._vocab_list
+
+    def _correct(self, text: str) -> str:
+        if self._corrections is None:
+            self._corrections = load_corrections(self._vocab_file())
+        return apply_corrections(text, self._corrections)
 
     def _has_timestamp_pattern(self, filename: str) -> bool:
         """Check if filename has automatic timestamp pattern (YYYYMMDD_HHMMSS)."""
@@ -310,7 +319,7 @@ class DateBasedMerger:
                 self._lfm3_dead = str(e) or "unavailable"
                 rows = [(key, i, inks[i], "device", device[i]) for i in due]
             cache.put(rows)
-        return [t for t in (cache.get(key, i) for i in range(len(device))) if t]
+        return [self._correct(t) for t in (cache.get(key, i) for i in range(len(device))) if t]
 
     def _detect_moments(self, pages: List[str]) -> List[Tuple[Optional[str], List[str]]]:
         r"""

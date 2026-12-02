@@ -112,3 +112,12 @@ def test_key_is_relative_to_root(monkeypatch, tmp_path):
     m, _ = _setup(monkeypatch, tmp_path, [Page(b"a", "d")])
     m._extract_text_from_note(tmp_path / "Note" / "x.note", root=tmp_path)
     assert PageCache(tmp_path / "c.sqlite").get("Note/x.note", 0) == "page 0"
+
+
+def test_corrections_applied_at_output_cache_keeps_raw(monkeypatch, tmp_path):
+    vocab = tmp_path / "v.txt"
+    vocab.write_text("Ada <- page\n")
+    m, _ = _setup(monkeypatch, tmp_path, [Page(b"a", "d")])
+    m.config.vocab_path = vocab
+    assert m._extract_text_from_note(tmp_path / "x.note") == ["Ada 0 with vocab"]
+    assert PageCache(tmp_path / "c.sqlite").get("x.note", 0) == "page 0 with vocab"

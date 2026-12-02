@@ -36,6 +36,7 @@ With `SUPYNOTE_READER=lfm3`, supynote stops depending on the Supernote's on-devi
 | Reader id | `lfm3-vl-2b-mlx8@<prompt version>`. Bumping the prompt version re-reads everything, on purpose |
 | Reader runtime | `readers/lfm3/` is its own uv project (`mlx-vlm==0.8.2`, pillow; model `LiquidAI/LFM3-VL-2B-MLX-8bit`, no remote code executed). A subprocess per batch, JSONL on stdin and stdout, so the model loads once per batch. mlx stays out of supynote's dependencies |
 | Vocab source | A plain file, `SUPYNOTE_VOCAB` (default `~/.config/supynote/vocab.txt`), one term per line, proper nouns only. supynote never calls zenborg. Generating the file from zenborg's people, places, areas and project habits is a separate one-off (a skill or script through the zenborg MCP) |
+| Corrections | Vocab lines may be `Term <- Miss1, Miss2`. Exact, case-sensitive, whole-word replacement applied at output time; the cache keeps raw reads, so a new correction needs no re-read |
 | Guards | (1) Junk: fewer than 4 distinct lines and more than 200 chars, or under 2 % word characters → retry once without vocab, then fall back to device text. (2) List dump: more than 8 distinct vocab terms → retry without vocab |
 | Fallback | Subprocess fails (missing env, crash, timeout) → device text for that batch, with `reader = "device"` and one log line per batch. The next run upgrades those rows |
 | Config | `SUPYNOTE_READER=device` (default, the old behaviour) or `lfm3`. `SUPYNOTE_LFM3_PROJECT` defaults to the repo's `readers/lfm3` |

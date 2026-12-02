@@ -26,3 +26,32 @@ def test_count_terms_needs_word_boundaries():
 def test_count_terms_nfd_input_matches_nfc_vocab():
     text = unicodedata.normalize("NFD", "Café de Flore")
     assert count_terms(text, ["Café de Flore"]) == 1
+
+
+def test_corrections_syntax_keeps_term_and_builds_map(tmp_path):
+    from supynote.reading.vocab import load_corrections
+
+    f = tmp_path / "vocab.txt"
+    f.write_text("# people\nAda <- Aba, Adda\nNew York<-Newyork\n\nBob\n")
+    assert load_vocab(f) == ["Ada", "New York", "Bob"]
+    assert load_corrections(f) == {"Aba": "Ada", "Adda": "Ada", "Newyork": "New York"}
+
+
+def test_load_corrections_missing_file_is_empty(tmp_path):
+    from supynote.reading.vocab import load_corrections
+
+    assert load_corrections(tmp_path / "nope.txt") == {}
+
+
+def test_apply_corrections_whole_word_and_case_sensitive():
+    from supynote.reading.vocab import apply_corrections
+
+    c = {"Aba": "Ada", "Adda": "Ada"}
+    assert apply_corrections("Aba met Adda. Abacus, aba.", c) == "Ada met Ada. Abacus, aba."
+
+
+def test_apply_corrections_longest_first_and_empty():
+    from supynote.reading.vocab import apply_corrections
+
+    assert apply_corrections("New Yrk City", {"New Yrk": "New York", "New": "Old"}) == "New York City"
+    assert apply_corrections("same", {}) == "same"

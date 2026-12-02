@@ -4,12 +4,39 @@ import unicodedata
 from pathlib import Path
 
 
-def load_vocab(path: Path) -> list[str]:
+def _entries(path: Path) -> list[tuple[str, list[str]]]:
+    """(term, misreadings) per non-comment line; `Term <- Miss1, Miss2` syntax."""
     try:
         lines = Path(path).read_text(encoding="utf-8").splitlines()
     except FileNotFoundError:
         return []
-    return [s for s in (line.strip() for line in lines) if s and not s.startswith("#")]
+    out = []
+    for line in (l.strip() for l in lines):
+        if not line or line.startswith("#"):
+            continue
+        term, _, rest = line.partition("<-")
+        misreads = [m.strip() for m in rest.split(",") if m.strip()]
+        if term.strip():
+            out.append((term.strip(), misreads))
+    return out
+
+
+def load_vocab(path: Path) -> list[str]:
+    return [term for term, _ in _entries(path)]
+
+
+def load_corrections(path: Path) -> dict[str, str]:
+    """Map each recurring misreading to its term."""
+    return {m: term for term, misreads in _entries(path) for m in misreads}
+
+
+def apply_corrections(text: str, corrections: dict[str, str]) -> str:
+    """Exact, case-sensitive, whole-word replacement; longest misreading first."""
+    if not corrections:
+        return text
+    keys = sorted(corrections, key=len, reverse=True)
+    pattern = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(k) for k in keys) + r")(?!\w)")
+    return pattern.sub(lambda m: corrections[m.group(0)], text)
 
 
 def _norm(s: str) -> str:
