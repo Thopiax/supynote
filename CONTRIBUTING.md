@@ -34,7 +34,7 @@ Thank you for your interest in contributing! This document provides guidelines f
 - Add tests for new features
 - Ensure all tests pass before submitting PR
 - Aim for good test coverage on new code
-- Test on multiple Python versions if possible (3.8, 3.9, 3.10, 3.11, 3.12)
+- Test on multiple Python versions if possible (3.10, 3.11, 3.12)
 
 ## Pull Request Process
 

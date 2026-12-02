@@ -4,7 +4,7 @@ A simple, clean CLI tool to interact with your Supernote device.
 
 ## Requirements
 
-- Python 3.8.1+
+- Python 3.10+
 - Supernote device connected to same local network
 - Device must have "Export via LAN" enabled (Settings → System → Export via LAN)
 
