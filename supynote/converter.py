@@ -71,6 +71,8 @@ class PDFConverter:
             cutoff = now - timedelta(days=14)
         elif time_range == "month":
             cutoff = now - timedelta(days=30)
+        elif time_range == "year":
+            cutoff = now - timedelta(days=365)
         else:
             return True
         

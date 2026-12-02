@@ -171,7 +171,8 @@ class DownloadUseCase:
         """Validate text recognition status of .note files."""
         from ...merger import DateBasedMerger, MergeConfig
 
-        merger = DateBasedMerger(MergeConfig())
+        time_range = getattr(args, 'time_range', 'all')
+        merger = DateBasedMerger(MergeConfig(time_range=time_range))
         sort_by_missing = getattr(args, 'sort_missing', False)
         min_missing = getattr(args, 'min_missing', 0)
         results = merger.validate_text_recognition(
@@ -247,6 +248,7 @@ class DownloadUseCase:
             assets_dir=assets_dir,
             force=getattr(args, 'force', False),
             verbose=getattr(args, 'verbose', False),
+            reread=getattr(args, 'reread', False),
         )
 
         merger = DateBasedMerger(merge_config)

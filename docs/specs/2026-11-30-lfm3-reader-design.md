@@ -16,7 +16,7 @@ With `SUPYNOTE_READER=lfm3`, supynote stops depending on the Supernote's on-devi
 
 | Finding | Consequence |
 |---|---|
-| transformers 5.24.1 returns junk (repeated `。` or `---`) on every page, including pages that read fine before. 5.21 works | Pin `transformers==5.21.*`. Junk detection is a required guard, not optional |
+| transformers 5.24.1 returns junk (repeated `。` or `---`) on every page, including pages that read fine before. 5.21 works | Junk detection is a required guard, not optional. Update 2026-12-02: 5.21 only worked through the model repo's remote code, and 5.24 has a native `lfm3_vl` but returned junk, so the runtime is now mlx-vlm 0.8.2 with `LFM3-VL-2B-MLX-8bit`. The WER and name numbers in this table were measured on bf16 transformers and are pending re-validation on MLX |
 | With the template visible, the notebook grid renders as heavy lines and breaks reading | Render with the background layer `INVISIBLE` |
 | Render at 2/3 of 1404×1872, on a white background (the PNG has alpha) | 1–5 s/page, median 2.3 s on MPS |
 | 32 pages: 6 % median WER against device text, with or without vocab | LFM3 and the device are about equally close. Neither is gold |
@@ -28,15 +28,16 @@ With `SUPYNOTE_READER=lfm3`, supynote stops depending on the Supernote's on-devi
 | Topic | Decision |
 |---|---|
 | Which text wins | Opt-in. With `SUPYNOTE_READER=lfm3`, LFM3 + vocab reads every page and the device text is only a fallback. Unset, supynote behaves exactly as in 0.9.x |
-| Compatibility | The published package must not change for existing users: `readers/lfm3` isn't in the wheel, needs `uv` and torch, and runs on Apple Silicon (MPS) only. The changelog notes that opting in rewrites existing markdown on the next `merge` |
+| Compatibility | The published package must not change for existing users: `readers/lfm3` isn't in the wheel, needs `uv` and mlx-vlm, and runs on Apple Silicon only. The changelog notes that opting in rewrites existing markdown on the next `merge` |
 | Page identity | `sha256(page.get_totalpath())`, the ink strokes only, so a template change doesn't trigger a re-read. Key: `(note path relative to the data dir, page index)` |
 | Cache | SQLite at `~/.cache/supynote/pages.sqlite`: key, `ink_hash`, `reader`, `text`, `read_at`. Derived data: deleting it means a re-read, not lost notes |
 | When a page is due | Its `ink_hash` changed, **or** its `reader` is not the configured reader. Device-fallback rows upgrade themselves on the next run |
 | Vocab changes | They do **not** invalidate the cache, otherwise adding one name would mean a 2.7 h re-read. `supynote read --reread [--since DATE]` forces it |
-| Reader id | `lfm3-vl-2b@<prompt version>`. Bumping the prompt version re-reads everything, on purpose |
-| Reader runtime | `readers/lfm3/` is its own uv project (torch, `transformers==5.21.*`, accelerate, pillow, torchvision). A subprocess per batch, JSONL on stdin and stdout, so the model loads once per batch. torch stays out of supynote's dependencies |
+| Reader id | `lfm3-vl-2b-mlx8@<prompt version>`. Bumping the prompt version re-reads everything, on purpose |
+| Reader runtime | `readers/lfm3/` is its own uv project (`mlx-vlm==0.8.2`, pillow; model `LiquidAI/LFM3-VL-2B-MLX-8bit`, no remote code executed). A subprocess per batch, JSONL on stdin and stdout, so the model loads once per batch. mlx stays out of supynote's dependencies |
 | Vocab source | A plain file, `SUPYNOTE_VOCAB` (default `~/.config/supynote/vocab.txt`), one term per line, proper nouns only. supynote never calls zenborg. Generating the file from zenborg's people, places, areas and project habits is a separate one-off (a skill or script through the zenborg MCP) |
-| Guards | (1) Junk: fewer than 4 distinct lines and more than 200 chars, or under 2 % word characters → retry once without vocab, then fall back to device text. (2) List dump: more than 8 distinct vocab terms → retry without vocab |
+| Corrections | Vocab lines may be `Term <- Miss1, Miss2`. Exact, case-sensitive, whole-word replacement applied at output time; the cache keeps raw reads, so a new correction needs no re-read |
+| Guards | (1) Junk: fewer than 4 distinct lines and more than 200 chars, or under 2 % word characters → retry once without vocab, then fall back to device text. (2) List dump: more than 8 distinct vocab terms → retry without vocab. (3) Narration: a transcript starting with a describing phrase ("the image", "I cannot", ...) is treated like junk. (4) Sentinel: the prompt asks for exactly `EMPTY` on a page with no handwriting; that is an empty page, no retry (prompt v2) |
 | Fallback | Subprocess fails (missing env, crash, timeout) → device text for that batch, with `reader = "device"` and one log line per batch. The next run upgrades those rows |
 | Config | `SUPYNOTE_READER=device` (default, the old behaviour) or `lfm3`. `SUPYNOTE_LFM3_PROJECT` defaults to the repo's `readers/lfm3` |
 | Backfill | No new command. The first `supynote merge` reads every due page: about 2.7 h for 4,286 pages, with a progress line every 50 pages. Interrupting is safe because rows are committed per batch |
@@ -64,7 +65,7 @@ merge ─▶ _extract_text_from_note(note)
 
 | Unit | Does | Depends on |
 |---|---|---|
-| `readers/lfm3/read.py` | JSONL in `{"id", "png" (path), "vocab": [..]?}`, JSONL out `{"id", "text", "s"}`. The no-think prefill, `max_new_tokens=600`, `repetition_penalty=1.1`, greedy decoding, with an empty think block prefilled so the model answers directly | torch, transformers 5.21 |
+| `readers/lfm3/read.py` | JSONL in `{"id", "png" (path), "vocab": [..]?}`, JSONL out `{"id", "text", "s"}`. The no-think prefill, `max_new_tokens=600`, `repetition_penalty=1.1`, greedy decoding, with an empty think block prefilled so the model answers directly | mlx-vlm 0.8.2 |
 | `supynote/reading/render.py` | `render_page(notebook, index) -> PIL.Image` | supernotelib, PIL |
 | `supynote/reading/cache.py` | `PageCache(path)`: `due()`, `get()`, `put()`, stdlib `sqlite3` | stdlib |
 | `supynote/reading/lfm3.py` | `Lfm3Reader.read(images, vocab) -> list[str]`: writes temp PNGs, runs the subprocess, applies the guards | subprocess |
@@ -73,7 +74,7 @@ merge ─▶ _extract_text_from_note(note)
 
 ## Testing
 
-- Unit tests (no torch): cache due/hit/miss and reader upgrade; both guards, with a fake reader that returns junk or a list dump; fallback to device text when the subprocess exits non-zero; `count_terms` with accents and multi-word terms (`New York`, `Café de Flore`).
+- Unit tests (no model runtime): cache due/hit/miss and reader upgrade; both guards, with a fake reader that returns junk or a list dump; fallback to device text when the subprocess exits non-zero; `count_terms` with accents and multi-word terms (`New York`, `Café de Flore`).
 - Default unchanged: with `SUPYNOTE_READER` unset, `merge` output is byte-identical to before, and no subprocess is spawned.
 - Manual smoke run: `SUPYNOTE_READER=lfm3 supynote merge` on a dir holding 3 notes, then check that the markdown has text for a page with no device text.
 - Never commit fixtures containing real page content or vocab. Fixtures are synthetic.

@@ -233,6 +233,15 @@ Using the `merge` command with timestamp-named files (YYYYMMDD_HHMMSS):
 
 This creates a date-based journal structure ideal for markdown-based note-taking tools.
 
+## Local reader (opt-in)
+
+Set `SUPYNOTE_READER=lfm3` to have `supynote merge` read every page on your Mac with LFM3-VL-2B (mlx-vlm, 8-bit weights) instead of using the device's own recognition. Without it, nothing changes.
+
+- Needs a repo checkout (the reader lives in `readers/lfm3`, outside the PyPI wheel), `uv`, and Apple Silicon.
+- Optional vocabulary: `~/.config/supynote/vocab.txt` (or `SUPYNOTE_VOCAB`), one proper noun per line, `#` for comments. Example lines: `Ada Lovelace`, `New York`. A line `Ada <- Aba, Adda` also fixes recurring misreadings (exact, case-sensitive, whole words) in the output; the cache keeps the raw read, so a new correction applies on the next merge without a re-read.
+- Optional `SUPYNOTE_LINE_ARROW=↳`: rewrites line-start arrow misreadings (`→`, `->`, `L)`, `L>`, `K>`) to that symbol in the output. Off by default, since other people start lines with a real `→`; mid-line arrows are never touched.
+- Each page is read once and cached by its ink; `supynote merge --reread` forces a re-read. Opting in rewrites existing markdown on the next merge.
+
 ## Troubleshooting
 
 ### PDF Conversion Errors

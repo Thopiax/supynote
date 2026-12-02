@@ -12,6 +12,7 @@ class TimeRange(Enum):
     WEEK = "week"
     TWO_WEEKS = "2weeks"
     MONTH = "month"
+    YEAR = "year"
     ALL = "all"
 
 
@@ -48,6 +49,8 @@ class TimeRangeFilter(ValueObject):
             return self._reference_date - timedelta(days=14)
         elif self._time_range == TimeRange.MONTH:
             return self._reference_date - timedelta(days=30)
+        elif self._time_range == TimeRange.YEAR:
+            return self._reference_date - timedelta(days=365)
         else:
             return None
     

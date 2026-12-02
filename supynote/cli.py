@@ -12,9 +12,13 @@ from .converter import PDFConverter
 
 
 def _default_data_dir() -> str:
-    """Default local data directory. Honors SUPYNOTE_OUTPUT_DIR, else ~/Documents/Supernote/data."""
+    """Default dir holding downloaded .note files. Honors SUPYNOTE_OUTPUT_DIR, else the download cache (~/.cache/supynote).
+
+    Async directory downloads land .note files in the cache (see Supernote.cache_dir), so that's
+    where `validate`/`merge` look by default. The pdfs/ and markdowns/ output subdirs are skipped.
+    """
     env_root = os.environ.get("SUPYNOTE_OUTPUT_DIR")
-    return env_root if env_root else str(Path.home() / "Documents" / "Supernote" / "data")
+    return env_root if env_root else str(Path.home() / ".cache" / "supynote")
 
 
 def get_optimal_workers():
@@ -46,6 +50,7 @@ Examples:
   supynote convert file.note       # Convert .note file to PDF
   supynote convert Note/           # Convert all .note files in directory
   supynote validate --text         # Check which notes have text recognition
+  supynote validate --text --time-range 2weeks  # ...only notes from the last 2 weeks
   supynote validate --text --fix   # Show how to fix missing text recognition
   supynote ocr file.note           # Create searchable PDF from .note (native text)
   supynote ocr handwritten.pdf --engine llava  # OCR handwritten PDF with LLaVA
@@ -91,7 +96,7 @@ Examples:
     download_parser.add_argument("--no-ocr", dest="ocr", action="store_false", help="Skip OCR processing (default)")
     download_parser.add_argument("--force", action="store_true", help="Force re-download even if files exist locally")
     download_parser.add_argument("--check-size", action="store_true", default=True, help="Skip files if local size matches remote (default: true)")
-    download_parser.add_argument("--time-range", choices=["week", "2weeks", "month", "all"], default="all", help="Download files from time range (default: all)")
+    download_parser.add_argument("--time-range", choices=["week", "2weeks", "month", "year", "all"], default="all", help="Download files from time range (default: all)")
     download_parser.add_argument("--merge-by-date", dest="merge_by_date", action="store_true", default=True, help="Merge PDFs by date, naming files as YYYY-MM-DD.pdf (default: enabled)")
     download_parser.add_argument("--no-merge", dest="merge_by_date", action="store_false", help="Skip merging PDFs by date")
     download_parser.add_argument("--merge-all", dest="merge_only_timestamped", action="store_false", default=True, help="Merge ALL files by date, not just timestamped ones (default: merge only timestamped)")
@@ -121,6 +126,7 @@ Examples:
     validate_parser.add_argument("--workers", type=int, default=default_conversion_workers,
                                 help=f"Number of parallel validation workers (default: {default_conversion_workers})")
     validate_parser.add_argument("--text", action="store_true", help="Check text recognition status (for markdown export)")
+    validate_parser.add_argument("--time-range", choices=["week", "2weeks", "month", "year", "all"], default="all", help="Only check notes from this time range (default: all)")
     validate_parser.add_argument("--sort-missing", action="store_true", help="Sort by number of missing pages instead of date")
     validate_parser.add_argument("--min-missing", type=int, default=0, help="Only show files with at least N unrecognized pages")
     validate_parser.add_argument("--fix", action="store_true", help="Re-download all problematic files (requires device connection)")
@@ -143,7 +149,7 @@ Examples:
     merge_parser.add_argument("directory", nargs="?", default=_default_data_dir(), help=f"Directory to process (default: {_default_data_dir()})")
     merge_parser.add_argument("--pdf-output", default="pdfs", help="Output directory for merged PDFs (default: pdfs)")
     merge_parser.add_argument("--markdown-output", default="markdowns", help="Output directory for markdown files (default: markdowns)")
-    merge_parser.add_argument("--time-range", choices=["week", "2weeks", "month", "all"], default="all", help="Time range filter (default: all)")
+    merge_parser.add_argument("--time-range", choices=["week", "2weeks", "month", "year", "all"], default="all", help="Time range filter (default: all)")
     merge_parser.add_argument("--pdf-only", action="store_true", help="Only merge PDFs, skip markdown creation")
     merge_parser.add_argument("--markdown-only", action="store_true", help="Only create markdown files, skip PDF merging")
     merge_parser.add_argument("--merge-all", dest="merge_only_timestamped", action="store_false", default=True, help="Merge ALL files by date, not just timestamped ones (default: merge only timestamped)")
@@ -153,6 +159,7 @@ Examples:
         help="Directory to copy markdown files to (set via SUPYNOTE_JOURNALS_DIR env var or this argument)"
     )
     merge_parser.add_argument("--force", action="store_true", help="Overwrite existing files in journals directory")
+    merge_parser.add_argument("--reread", action="store_true", help="With SUPYNOTE_READER=lfm3: re-read every page in range, ignoring the cache")
     
     args = parser.parse_args()
     

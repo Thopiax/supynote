@@ -3,8 +3,10 @@
 from pathlib import Path
 from datetime import datetime, timedelta
 from typing import List, Dict, Optional, Tuple
+import hashlib
+import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 try:
     from pypdf import PdfWriter
@@ -14,9 +16,14 @@ except ImportError:
 
 try:
     import supernotelib as sn
+    from supynote.reading.render import render_page
     SUPERNOTELIB_AVAILABLE = True
 except ImportError:
     SUPERNOTELIB_AVAILABLE = False
+
+from supynote.reading.cache import DEFAULT_CACHE, PageCache
+from supynote.reading.lfm3 import READER_ID, Lfm3Reader, ReaderUnavailable
+from supynote.reading.vocab import apply_corrections, load_corrections, load_vocab, normalize_line_arrows
 
 
 @dataclass
@@ -24,13 +31,17 @@ class MergeConfig:
     """Configuration for merging operations."""
     pdf_output_dir: str = "pdfs"  # Changed from "pdf_notes" to match new structure
     markdown_output_dir: str = "markdowns"  # Changed from "markdown_notes" to match new structure
-    time_range: str = "all"  # week, 2weeks, month, all
+    time_range: str = "all"  # week, 2weeks, month, year, all
     merge_by_date: bool = True
     merge_only_timestamped: bool = True  # Only merge files with timestamp names (YYYYMMDD_HHMMSS)
     journals_dir: Optional[Path] = None  # Optional directory to copy markdown files to
     assets_dir: Optional[Path] = None  # Optional directory to copy PDFs to (e.g., Logseq assets)
     force: bool = False  # Overwrite existing files in journals directory
     verbose: bool = False  # Per-file logging; off by default (one line per date + summary)
+    reader: str = field(default_factory=lambda: os.environ.get("SUPYNOTE_READER", "device"))  # device | lfm3
+    reread: bool = False  # lfm3: ignore the page cache
+    cache_path: Optional[Path] = None  # None -> DEFAULT_CACHE
+    vocab_path: Optional[Path] = None  # None -> SUPYNOTE_VOCAB or ~/.config/supynote/vocab.txt
 
 
 class DateBasedMerger:
@@ -38,6 +49,39 @@ class DateBasedMerger:
     
     def __init__(self, config: MergeConfig = None):
         self.config = config or MergeConfig()
+        self._page_cache = None
+        self._lfm3 = None
+        self._vocab_list = None
+        self._corrections = None
+        self._line_arrow = None
+        self._lfm3_dead = None
+        self._pages_read = 0
+
+    def _cache(self):
+        if self._page_cache is None:
+            self._page_cache = PageCache(self.config.cache_path or DEFAULT_CACHE)
+        return self._page_cache
+
+    def _reader(self):
+        if self._lfm3 is None:
+            self._lfm3 = Lfm3Reader()
+        return self._lfm3
+
+    def _vocab_file(self) -> Path:
+        default = Path.home() / ".config" / "supynote" / "vocab.txt"
+        return self.config.vocab_path or Path(os.environ.get("SUPYNOTE_VOCAB", default))
+
+    def _vocab(self):
+        if self._vocab_list is None:
+            self._vocab_list = load_vocab(self._vocab_file())
+        return self._vocab_list
+
+    def _correct(self, text: str) -> str:
+        if self._corrections is None:
+            self._corrections = load_corrections(self._vocab_file())
+        if self._line_arrow is None:
+            self._line_arrow = os.environ.get("SUPYNOTE_LINE_ARROW", "")
+        return normalize_line_arrows(apply_corrections(text, self._corrections), self._line_arrow)
 
     def _has_timestamp_pattern(self, filename: str) -> bool:
         """Check if filename has automatic timestamp pattern (YYYYMMDD_HHMMSS)."""
@@ -90,6 +134,8 @@ class DateBasedMerger:
             return now - timedelta(days=14)
         elif self.config.time_range == "month":
             return now - timedelta(days=30)
+        elif self.config.time_range == "year":
+            return now - timedelta(days=365)
         return None
     
     def _group_files_by_date(self, files: List[Path]) -> tuple[Dict[str, List[Tuple[Path, datetime]]], int, List[Path]]:
@@ -214,29 +260,72 @@ class DateBasedMerger:
         print(f"🎉 Merged PDFs saved to {output_dir}")
         self._print_summary(output_dir)
     
-    def _extract_text_from_note(self, note_path: Path) -> Optional[List[str]]:
-        """Extract text content from a .note file, returning pages as separate list items."""
+    def _extract_text_from_note(self, note_path: Path, root: Optional[Path] = None) -> Optional[List[str]]:
+        """Extract recognized text per page from a .note file.
+
+        Decodes each page's on-device recognition layer directly instead of
+        going through supernotelib's `TextConverter.convert()`. That converter
+        returns None for the *entire* note unless the header's FILE_RECOGN_TYPE
+        == '1' (`is_realtime_recognition()`) and each page's status equals a
+        specific RECOGNSTATUS code. Firmware updates change those values, so
+        notes with perfectly good recognized text were silently dropped and the
+        date produced an empty markdown. The recognition blob is the same data
+        the converter reads — we just don't gate on the flag/status codes; if it
+        decodes to text, it's recognized.
+        """
         if not SUPERNOTELIB_AVAILABLE:
             return None
 
         try:
             notebook = sn.load_notebook(str(note_path))
-            converter = sn.converter.TextConverter(notebook)
-
-            all_pages = []
-            total_pages = notebook.get_total_pages()
-
-            for page_num in range(total_pages):
-                try:
-                    page_text = converter.convert(page_num)
-                    if page_text:
-                        all_pages.append(page_text)
-                except:
-                    continue
-
-            return all_pages if all_pages else None
-        except:
+            decoder = sn.converter.Decoder.TextDecoder()
+            n = notebook.get_total_pages()
+            device = [self._device_text(decoder, notebook.get_page(i)) for i in range(n)]
+            if self.config.reader != "lfm3":
+                pages = [t for t in device if t]
+            else:
+                pages = self._lfm3_pages(notebook, note_path, root, device)
+            return pages or None
+        except Exception:
             return None
+
+    def _device_text(self, decoder, page) -> Optional[str]:
+        try:
+            elements = decoder.decode(page.get_recogn_text())
+        except Exception:
+            return None
+        if not elements:
+            return None
+        # Decoder returns one {'label','y'} per recognized text
+        # element; top-to-bottom order is the reading order.
+        elements.sort(key=lambda e: e['y'])
+        text = '\n'.join(e['label'] for e in elements if e['label'].strip())
+        return text if text.strip() else None
+
+    def _lfm3_pages(self, notebook, note_path, root, device):
+        cache = self._cache()
+        key = note_path.relative_to(root).as_posix() if root else note_path.name
+        inks = [hashlib.sha256(notebook.get_page(i).get_totalpath() or b"").hexdigest() for i in range(len(device))]
+        due = [i for i in range(len(device)) if self.config.reread or cache.due(key, i, inks[i], READER_ID)]
+        if due:
+            try:
+                if self._lfm3_dead:
+                    raise ReaderUnavailable(self._lfm3_dead)
+                texts = self._reader().read([render_page(notebook, i) for i in due], self._vocab())
+                rows = [(key, i, inks[i], READER_ID, t or device[i]) for i, t in zip(due, texts)]
+                self._pages_read += len(due)
+                if self._pages_read // 50 > (self._pages_read - len(due)) // 50:
+                    print(f"📖 read {self._pages_read} pages")
+            except ReaderUnavailable as e:
+                if not self._lfm3_dead:
+                    print(f"⚠️ lfm3 reader unavailable ({e}); using device text")
+                self._lfm3_dead = str(e) or "unavailable"
+                rows = [(key, i, inks[i], "device", device[i]) for i in due]
+            except Exception as e:
+                print(f"⚠️ lfm3 read failed ({type(e).__name__}); using device text for this note")
+                rows = [(key, i, inks[i], "device", device[i]) for i in due]
+            cache.put(rows)
+        return [self._correct(t) for t in (cache.get(key, i) for i in range(len(device))) if t]
 
     def _detect_moments(self, pages: List[str]) -> List[Tuple[Optional[str], List[str]]]:
         r"""
@@ -392,7 +481,7 @@ class DateBasedMerger:
 
             for file_path, creation_time in date_files:
                 # Extract pages from .note file
-                pages = self._extract_text_from_note(file_path)
+                pages = self._extract_text_from_note(file_path, root=directory)
 
                 if not pages:
                     if self.config.verbose:
@@ -457,33 +546,45 @@ class DateBasedMerger:
                             markdown_content.append(bullets)
 
             # Write markdown file
+            content = '\n'.join(markdown_content)
+            if not content.strip():
+                # No recognized text for this date (pages lack on-device text
+                # recognition, or the .note failed to parse). Skip rather than
+                # write a 0-byte file that clobbers a previously-good entry.
+                print(f"  ⏭️ No recognized text for {date_str}.md, skipping (kept existing)")
+                continue
             try:
                 with open(output_file, 'w', encoding='utf-8') as f:
                     # Join with single newline between sections
-                    f.write('\n'.join(markdown_content))
+                    f.write(content)
                 if self.config.verbose:
                     print(f"✅ Created {output_file.name}")
 
-                # Copy to journals directory if configured (and output isn't already there)
+                # Mirror into the journals dir if configured. This is a mirror
+                # of the freshly-derived markdown (guaranteed non-empty by the
+                # guard above), so always overwrite. The old `not exists() or
+                # force` gate meant a sync that refreshed recognition never
+                # reached the vault if a stale/empty file already sat there —
+                # the good text stayed stranded in the cache.
                 if self.config.journals_dir:
                     journals_path = Path(self.config.journals_dir)
                     if output_file.parent.resolve() == journals_path.resolve():
                         pass  # Already written directly to journals_dir
                     elif journals_path.exists():
+                        import shutil
                         journal_file = journals_path / output_file.name
-                        if not journal_file.exists() or self.config.force:
-                            import shutil
-                            shutil.copy2(output_file, journal_file)
-                            action = "Overwrote" if journal_file.exists() else "Copied to"
-                            if self.config.verbose:
-                                print(f"  📔 {action} journals: {journal_file}")
-                        elif self.config.verbose:
-                            print(f"  ⏭️ Journal entry already exists: {journal_file.name}")
+                        existed = journal_file.exists()
+                        shutil.copy2(output_file, journal_file)
+                        if self.config.verbose:
+                            action = "Overwrote" if existed else "Copied to"
+                            print(f"  📔 {action} journals: {journal_file}")
                     else:
                         print(f"  ⚠️ Journals directory not found: {journals_path}")
             except Exception as e:
                 print(f"❌ Error writing {output_file.name}: {e}")
         
+        if self._lfm3:
+            self._lfm3.close()
         print(f"🎉 Markdown files saved to {output_dir}")
         self._print_summary(output_dir)
     
@@ -553,6 +654,18 @@ class DateBasedMerger:
             if self.config.pdf_output_dir not in str(f) and
                self.config.markdown_output_dir not in str(f)
         ]
+
+        # Filter by time range (note content date, mtime fallback) — matches merge/download semantics
+        cutoff = self._get_time_cutoff()
+        if cutoff:
+            before = len(note_files)
+            note_files = [
+                f for f in note_files
+                if (d := self._extract_date_from_file(f)) is None or d >= cutoff
+            ]
+            skipped = before - len(note_files)
+            if skipped:
+                print(f"⏭️  Skipped {skipped} files outside {self.config.time_range} range")
 
         results = {
             'files_with_text': [],

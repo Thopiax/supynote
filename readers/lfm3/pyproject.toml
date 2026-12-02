@@ -1,0 +1,11 @@
+[project]
+name = "supynote-lfm3-reader"
+version = "0"
+requires-python = ">=3.11"
+dependencies = [
+    "mlx-vlm==0.8.2",
+    "pillow",
+]
+
+[tool.uv]
+package = false
