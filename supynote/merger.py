@@ -318,6 +318,9 @@ class DateBasedMerger:
                     print(f"⚠️ lfm3 reader unavailable ({e}); using device text")
                 self._lfm3_dead = str(e) or "unavailable"
                 rows = [(key, i, inks[i], "device", device[i]) for i in due]
+            except Exception as e:
+                print(f"⚠️ lfm3 read failed ({type(e).__name__}); using device text for this note")
+                rows = [(key, i, inks[i], "device", device[i]) for i in due]
             cache.put(rows)
         return [self._correct(t) for t in (cache.get(key, i) for i in range(len(device))) if t]
 

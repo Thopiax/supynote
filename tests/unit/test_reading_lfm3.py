@@ -72,3 +72,9 @@ def test_temp_pngs_are_removed(monkeypatch, tmp_path):
     r = reader(monkeypatch, "ok")
     r.read([IMG], [])
     assert not any(tmp_path.rglob("*.png"))
+
+
+def test_garbage_line_raises_unavailable(monkeypatch):
+    r = reader(monkeypatch, "garbage")
+    with pytest.raises(ReaderUnavailable):
+        r.read([IMG], VOCAB)

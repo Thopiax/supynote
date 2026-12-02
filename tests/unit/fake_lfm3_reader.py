@@ -9,6 +9,9 @@ if mode == "crash":
 for line in sys.stdin:
     req = json.loads(line)
     vocab = req.get("vocab")
+    if mode == "garbage":
+        print("not json", flush=True)
+        continue
     if mode == "junk":
         text = "。" * 300 if vocab else "clean read"
     elif mode == "always_junk":

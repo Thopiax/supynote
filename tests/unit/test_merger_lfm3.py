@@ -121,3 +121,18 @@ def test_corrections_applied_at_output_cache_keeps_raw(monkeypatch, tmp_path):
     m.config.vocab_path = vocab
     assert m._extract_text_from_note(tmp_path / "x.note") == ["Ada 0 with vocab"]
     assert PageCache(tmp_path / "c.sqlite").get("x.note", 0) == "page 0 with vocab"
+
+
+def test_render_error_in_one_note_falls_back_and_next_note_still_reads(monkeypatch, tmp_path):
+    m, nb = _setup(monkeypatch, tmp_path, [Page(b"a", "device a")])
+
+    def boom(_nb, _i):
+        raise ValueError("bad page")
+
+    monkeypatch.setattr(merger_mod, "render_page", boom)
+    assert m._extract_text_from_note(tmp_path / "x.note") == ["device a"]
+    cache = PageCache(tmp_path / "c.sqlite")
+    assert cache.due("x.note", 0, hashlib.sha256(b"a").hexdigest(), READER_ID)  # retries next run
+    assert m._lfm3_dead is None
+    monkeypatch.setattr(merger_mod, "render_page", lambda _nb, _i: Image.new("RGB", (8, 8), "white"))
+    assert m._extract_text_from_note(tmp_path / "y.note") == ["page 0"]

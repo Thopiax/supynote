@@ -61,7 +61,11 @@ class Lfm3Reader:
         if not line:
             self.close()
             raise ReaderUnavailable("reader timed out or exited")
-        return json.loads(line)["text"]
+        try:
+            return json.loads(line)["text"]
+        except (ValueError, KeyError, TypeError) as e:
+            self.close()
+            raise ReaderUnavailable("reader sent a malformed line") from e
 
     def read(self, images, vocab: list[str]) -> list[Optional[str]]:
         out: list[Optional[str]] = []
