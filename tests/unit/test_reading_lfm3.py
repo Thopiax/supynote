@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from supynote.reading.lfm3 import Lfm3Reader, ReaderUnavailable, is_junk, is_list_dump
+from supynote.reading.lfm3 import Lfm3Reader, ReaderUnavailable, is_junk, is_list_dump, is_narration
 
 FAKE = [sys.executable, str(Path(__file__).with_name("fake_lfm3_reader.py"))]
 VOCAB = [f"Name{i}" for i in range(12)]
@@ -78,3 +78,28 @@ def test_garbage_line_raises_unavailable(monkeypatch):
     r = reader(monkeypatch, "garbage")
     with pytest.raises(ReaderUnavailable):
         r.read([IMG], VOCAB)
+
+
+def test_empty_sentinel_gives_none_without_retry(monkeypatch):
+    r = reader(monkeypatch, "empty")
+    assert r.read([IMG], VOCAB) == [None]  # a retry would have returned "second call"
+
+
+def test_narration_with_vocab_retries_and_clean_wins(monkeypatch):
+    r = reader(monkeypatch, "narrate")
+    assert r.read([IMG], VOCAB) == ["clean read"]
+
+
+def test_always_narrating_gives_none(monkeypatch):
+    r = reader(monkeypatch, "always_narrate")
+    assert r.read([IMG], VOCAB) == [None]
+    assert r.read([IMG], []) == [None]
+
+
+def test_is_narration_cases_and_known_false_positive():
+    assert is_narration("The handwritten text on this page is not visible.")
+    assert is_narration("  UNFORTUNATELY I cannot read it")
+    assert is_narration("I'm unable to transcribe")
+    assert not is_narration("Buy milk\nCall Ada")
+    # known false positive, accepted: a real page that starts with one of the prefixes
+    assert is_narration("The image of a cat was drawn")

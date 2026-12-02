@@ -6,13 +6,21 @@ import sys
 mode = os.environ.get("FAKE_MODE", "ok")
 if mode == "crash":
     sys.exit(1)
+calls = 0
 for line in sys.stdin:
     req = json.loads(line)
     vocab = req.get("vocab")
     if mode == "garbage":
         print("not json", flush=True)
         continue
-    if mode == "junk":
+    if mode == "empty":
+        calls += 1
+        text = "EMPTY" if calls == 1 else "second call"
+    elif mode == "narrate":
+        text = "The image appears to be blank." if vocab else "clean read"
+    elif mode == "always_narrate":
+        text = "Unfortunately I cannot read this page."
+    elif mode == "junk":
         text = "。" * 300 if vocab else "clean read"
     elif mode == "always_junk":
         text = "。" * 300

@@ -9,7 +9,7 @@ from typing import Optional
 
 from .vocab import count_terms
 
-PROMPT_VERSION = 1
+PROMPT_VERSION = 2
 READER_ID = f"lfm3-vl-2b-mlx8@{PROMPT_VERSION}"
 DEFAULT_PROJECT = Path(
     os.environ.get("SUPYNOTE_LFM3_PROJECT", Path(__file__).resolve().parents[2] / "readers" / "lfm3")
@@ -24,6 +24,17 @@ def is_junk(text: str) -> bool:
     lines = {l.strip() for l in text.splitlines() if l.strip()}
     word_share = sum(c.isalnum() for c in text) / max(len(text), 1)
     return (len(lines) < 4 and len(text) > 200) or (bool(text) and word_share < 0.02)
+
+
+NARRATION_PREFIXES = (
+    "the image", "the handwritten", "this page", "the page", "the user", "i cannot", "i can't",
+    "i'm unable", "i am unable", "there is no", "there are no", "unfortunately",
+)
+
+
+def is_narration(text: str) -> bool:
+    """The model described the page instead of transcribing it. May false-positive on real text."""
+    return text.strip().lower().startswith(NARRATION_PREFIXES)
 
 
 def is_list_dump(text: str, vocab: list[str]) -> bool:
@@ -74,9 +85,13 @@ class Lfm3Reader:
                 png = str(Path(tmp) / f"{i}.png")
                 img.save(png)
                 text = self._ask(str(i), png, vocab or None)
-                if vocab and (is_junk(text) or is_list_dump(text, vocab)):
+                if text.strip() == "EMPTY":
+                    out.append(None)
+                    continue
+                if vocab and (is_junk(text) or is_narration(text) or is_list_dump(text, vocab)):
                     text = self._ask(str(i), png, None)
-                out.append(None if not text.strip() or is_junk(text) else text)
+                bad = not text.strip() or text.strip() == "EMPTY" or is_junk(text) or is_narration(text)
+                out.append(None if bad else text)
         return out
 
     def close(self) -> None:

@@ -7,7 +7,7 @@ from mlx_vlm import generate, load
 from mlx_vlm.prompt_utils import apply_chat_template
 
 MODEL = "LiquidAI/LFM3-VL-2B-MLX-8bit"
-PROMPT = "Transcribe the handwritten text on this page exactly, line by line. Output only the text."
+PROMPT = "Transcribe the handwritten text on this page exactly, line by line. Output only the text. If the page has no handwriting, output exactly: EMPTY"
 
 model, processor = load(MODEL)
 
