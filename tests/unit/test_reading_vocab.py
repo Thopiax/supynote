@@ -55,3 +55,25 @@ def test_apply_corrections_longest_first_and_empty():
 
     assert apply_corrections("New Yrk City", {"New Yrk": "New York", "New": "Old"}) == "New York City"
     assert apply_corrections("same", {}) == "same"
+
+
+def test_normalize_line_arrows_variants_with_and_without_indent():
+    from supynote.reading.vocab import normalize_line_arrows
+
+    for tok in ["→", "->", "L)", "L>", "K>", "↳"]:
+        assert normalize_line_arrows(f"{tok} call Ada", "↳") == "↳ call Ada"
+        assert normalize_line_arrows(f"  {tok}call Ada", "↳") == "  ↳ call Ada"
+    assert normalize_line_arrows("a\n-> b\n  L> c", "↳") == "a\n↳ b\n  ↳ c"
+
+
+def test_normalize_line_arrows_leaves_mid_line_and_words_alone():
+    from supynote.reading.vocab import normalize_line_arrows
+
+    for text in ["a -> b", "x → y", "L Paris", "K2", "Kate", "Lyon", "- milk", "-milk", "  - milk", "a\n- b\n  -c"]:
+        assert normalize_line_arrows(text, "↳") == text
+
+
+def test_normalize_line_arrows_empty_arrow_is_noop():
+    from supynote.reading.vocab import normalize_line_arrows
+
+    assert normalize_line_arrows("-> a", "") == "-> a"

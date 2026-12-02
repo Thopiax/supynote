@@ -51,3 +51,13 @@ def count_terms(text: str, vocab: list[str]) -> int:
         for term in {_norm(t) for t in vocab}
         if re.search(rf"(?<!\w){re.escape(term)}(?!\w)", haystack)
     )
+
+
+_LINE_ARROW = re.compile(r"^([ \t]*)(?:→|->|L\)|L>|K>|↳)[ \t]*", re.MULTILINE)
+
+
+def normalize_line_arrows(text: str, arrow: str) -> str:
+    """Rewrite hooked-arrow misreadings at line starts to `arrow`. Empty arrow: no-op."""
+    if not arrow:
+        return text
+    return _LINE_ARROW.sub(lambda m: m.group(1) + arrow + " ", text)

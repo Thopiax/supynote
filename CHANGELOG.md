@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Opt-in LFM3 reader: `SUPYNOTE_READER=lfm3 supynote merge` reads every page locally with LFM3-VL-2B via mlx-vlm (8-bit MLX weights, no remote code; Apple Silicon, needs `uv`; run from a repo checkout, not the PyPI wheel). Reads are cached by ink hash in `~/.cache/supynote/pages.sqlite`. Optional vocabulary of proper nouns in `~/.config/supynote/vocab.txt` (`SUPYNOTE_VOCAB`). `merge --reread` ignores the cache. Vocab lines may be `Term <- Miss1, Miss2` to correct recurring misreadings in the output (cache keeps raw reads).
+- Opt-in `SUPYNOTE_LINE_ARROW` (e.g. `SUPYNOTE_LINE_ARROW=↳`) normalizes line-start arrow misreadings in lfm3 output; the cache keeps raw reads.
 - LFM3 reader prompt v2: an `EMPTY` sentinel for blank pages and a guard against the model narrating instead of transcribing (falls back to device text). Existing lfm3 cache rows re-read once.
 - **Opting in rewrites existing markdown on the next `merge`.** The first run reads every page (roughly 2 to 3 s per page).
 

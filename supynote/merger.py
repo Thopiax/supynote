@@ -23,7 +23,7 @@ except ImportError:
 
 from supynote.reading.cache import DEFAULT_CACHE, PageCache
 from supynote.reading.lfm3 import READER_ID, Lfm3Reader, ReaderUnavailable
-from supynote.reading.vocab import apply_corrections, load_corrections, load_vocab
+from supynote.reading.vocab import apply_corrections, load_corrections, load_vocab, normalize_line_arrows
 
 
 @dataclass
@@ -53,6 +53,7 @@ class DateBasedMerger:
         self._lfm3 = None
         self._vocab_list = None
         self._corrections = None
+        self._line_arrow = None
         self._lfm3_dead = None
         self._pages_read = 0
 
@@ -78,7 +79,9 @@ class DateBasedMerger:
     def _correct(self, text: str) -> str:
         if self._corrections is None:
             self._corrections = load_corrections(self._vocab_file())
-        return apply_corrections(text, self._corrections)
+        if self._line_arrow is None:
+            self._line_arrow = os.environ.get("SUPYNOTE_LINE_ARROW", "")
+        return normalize_line_arrows(apply_corrections(text, self._corrections), self._line_arrow)
 
     def _has_timestamp_pattern(self, filename: str) -> bool:
         """Check if filename has automatic timestamp pattern (YYYYMMDD_HHMMSS)."""

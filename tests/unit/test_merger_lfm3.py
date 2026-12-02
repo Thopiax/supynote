@@ -136,3 +136,28 @@ def test_render_error_in_one_note_falls_back_and_next_note_still_reads(monkeypat
     assert m._lfm3_dead is None
     monkeypatch.setattr(merger_mod, "render_page", lambda _nb, _i: Image.new("RGB", (8, 8), "white"))
     assert m._extract_text_from_note(tmp_path / "y.note") == ["page 0"]
+
+
+def test_line_arrow_env_normalizes_output_cache_keeps_raw(monkeypatch, tmp_path):
+    monkeypatch.setenv("SUPYNOTE_LINE_ARROW", "↳")
+    m, _ = _setup(monkeypatch, tmp_path, [Page(b"a", "d")])
+    m._lfm3 = Lfm3Reader(cmd=[sys.executable, "-c", (
+        "import sys, json\n"
+        "for l in sys.stdin:\n"
+        "    r = json.loads(l)\n"
+        "    print(json.dumps({'id': r['id'], 'text': 'top\\n-> child', 's': 0}), flush=True)\n"
+    )], timeout=10)
+    assert m._extract_text_from_note(tmp_path / "x.note") == ["top\n↳ child"]
+    assert PageCache(tmp_path / "c.sqlite").get("x.note", 0) == "top\n-> child"
+
+
+def test_line_arrow_env_unset_leaves_output(monkeypatch, tmp_path):
+    monkeypatch.delenv("SUPYNOTE_LINE_ARROW", raising=False)
+    m, _ = _setup(monkeypatch, tmp_path, [Page(b"a", "d")])
+    m._lfm3 = Lfm3Reader(cmd=[sys.executable, "-c", (
+        "import sys, json\n"
+        "for l in sys.stdin:\n"
+        "    r = json.loads(l)\n"
+        "    print(json.dumps({'id': r['id'], 'text': '-> child', 's': 0}), flush=True)\n"
+    )], timeout=10)
+    assert m._extract_text_from_note(tmp_path / "x.note") == ["-> child"]
