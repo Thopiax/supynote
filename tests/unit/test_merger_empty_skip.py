@@ -61,7 +61,7 @@ def _merger_with_journals(directory, journals, date_str, extracted):
 
 
 def test_fresh_text_overwrites_stale_vault_copy(tmp_path):
-    """The regression Rafa hit: good markdown lived in the cache but the vault
+    """The regression users hit: good markdown lived in the cache but the vault
     kept a stale/empty copy because the mirror skipped existing files."""
     vault = tmp_path / "vault"
     vault.mkdir()
