@@ -3,8 +3,10 @@
 from pathlib import Path
 from datetime import datetime, timedelta
 from typing import List, Dict, Optional, Tuple
+import hashlib
+import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 try:
     from pypdf import PdfWriter
@@ -14,9 +16,14 @@ except ImportError:
 
 try:
     import supernotelib as sn
+    from supynote.reading.render import render_page
     SUPERNOTELIB_AVAILABLE = True
 except ImportError:
     SUPERNOTELIB_AVAILABLE = False
+
+from supynote.reading.cache import DEFAULT_CACHE, PageCache
+from supynote.reading.lfm3 import READER_ID, Lfm3Reader, ReaderUnavailable
+from supynote.reading.vocab import load_vocab
 
 
 @dataclass
@@ -31,6 +38,10 @@ class MergeConfig:
     assets_dir: Optional[Path] = None  # Optional directory to copy PDFs to (e.g., Logseq assets)
     force: bool = False  # Overwrite existing files in journals directory
     verbose: bool = False  # Per-file logging; off by default (one line per date + summary)
+    reader: str = field(default_factory=lambda: os.environ.get("SUPYNOTE_READER", "device"))  # device | lfm3
+    reread: bool = False  # lfm3: ignore the page cache
+    cache_path: Optional[Path] = None  # None -> DEFAULT_CACHE
+    vocab_path: Optional[Path] = None  # None -> SUPYNOTE_VOCAB or ~/.config/supynote/vocab.txt
 
 
 class DateBasedMerger:
@@ -38,6 +49,27 @@ class DateBasedMerger:
     
     def __init__(self, config: MergeConfig = None):
         self.config = config or MergeConfig()
+        self._page_cache = None
+        self._lfm3 = None
+        self._vocab_list = None
+        self._lfm3_dead = None
+        self._pages_read = 0
+
+    def _cache(self):
+        if self._page_cache is None:
+            self._page_cache = PageCache(self.config.cache_path or DEFAULT_CACHE)
+        return self._page_cache
+
+    def _reader(self):
+        if self._lfm3 is None:
+            self._lfm3 = Lfm3Reader()
+        return self._lfm3
+
+    def _vocab(self):
+        if self._vocab_list is None:
+            default = Path.home() / ".config" / "supynote" / "vocab.txt"
+            self._vocab_list = load_vocab(self.config.vocab_path or Path(os.environ.get("SUPYNOTE_VOCAB", default)))
+        return self._vocab_list
 
     def _has_timestamp_pattern(self, filename: str) -> bool:
         """Check if filename has automatic timestamp pattern (YYYYMMDD_HHMMSS)."""
@@ -216,7 +248,7 @@ class DateBasedMerger:
         print(f"🎉 Merged PDFs saved to {output_dir}")
         self._print_summary(output_dir)
     
-    def _extract_text_from_note(self, note_path: Path) -> Optional[List[str]]:
+    def _extract_text_from_note(self, note_path: Path, root: Optional[Path] = None) -> Optional[List[str]]:
         """Extract recognized text per page from a .note file.
 
         Decodes each page's on-device recognition layer directly instead of
@@ -235,26 +267,50 @@ class DateBasedMerger:
         try:
             notebook = sn.load_notebook(str(note_path))
             decoder = sn.converter.Decoder.TextDecoder()
-
-            all_pages = []
-            for page_num in range(notebook.get_total_pages()):
-                try:
-                    page = notebook.get_page(page_num)
-                    elements = decoder.decode(page.get_recogn_text())
-                    if not elements:
-                        continue
-                    # Decoder returns one {'label','y'} per recognized text
-                    # element; top-to-bottom order is the reading order.
-                    elements.sort(key=lambda e: e['y'])
-                    text = '\n'.join(e['label'] for e in elements if e['label'].strip())
-                    if text.strip():
-                        all_pages.append(text)
-                except Exception:
-                    continue
-
-            return all_pages if all_pages else None
+            n = notebook.get_total_pages()
+            device = [self._device_text(decoder, notebook.get_page(i)) for i in range(n)]
+            if self.config.reader != "lfm3":
+                pages = [t for t in device if t]
+            else:
+                pages = self._lfm3_pages(notebook, note_path, root, device)
+            return pages or None
         except Exception:
             return None
+
+    def _device_text(self, decoder, page) -> Optional[str]:
+        try:
+            elements = decoder.decode(page.get_recogn_text())
+        except Exception:
+            return None
+        if not elements:
+            return None
+        # Decoder returns one {'label','y'} per recognized text
+        # element; top-to-bottom order is the reading order.
+        elements.sort(key=lambda e: e['y'])
+        text = '\n'.join(e['label'] for e in elements if e['label'].strip())
+        return text if text.strip() else None
+
+    def _lfm3_pages(self, notebook, note_path, root, device):
+        cache = self._cache()
+        key = note_path.relative_to(root).as_posix() if root else note_path.name
+        inks = [hashlib.sha256(notebook.get_page(i).get_totalpath() or b"").hexdigest() for i in range(len(device))]
+        due = [i for i in range(len(device)) if self.config.reread or cache.due(key, i, inks[i], READER_ID)]
+        if due:
+            try:
+                if self._lfm3_dead:
+                    raise ReaderUnavailable(self._lfm3_dead)
+                texts = self._reader().read([render_page(notebook, i) for i in due], self._vocab())
+                rows = [(key, i, inks[i], READER_ID, t or device[i]) for i, t in zip(due, texts)]
+                self._pages_read += len(due)
+                if self._pages_read // 50 > (self._pages_read - len(due)) // 50:
+                    print(f"📖 read {self._pages_read} pages")
+            except ReaderUnavailable as e:
+                if not self._lfm3_dead:
+                    print(f"⚠️ lfm3 reader unavailable ({e}); using device text")
+                self._lfm3_dead = str(e) or "unavailable"
+                rows = [(key, i, inks[i], "device", device[i]) for i in due]
+            cache.put(rows)
+        return [t for t in (cache.get(key, i) for i in range(len(device))) if t]
 
     def _detect_moments(self, pages: List[str]) -> List[Tuple[Optional[str], List[str]]]:
         r"""
@@ -410,7 +466,7 @@ class DateBasedMerger:
 
             for file_path, creation_time in date_files:
                 # Extract pages from .note file
-                pages = self._extract_text_from_note(file_path)
+                pages = self._extract_text_from_note(file_path, root=directory)
 
                 if not pages:
                     if self.config.verbose:
@@ -512,6 +568,8 @@ class DateBasedMerger:
             except Exception as e:
                 print(f"❌ Error writing {output_file.name}: {e}")
         
+        if self._lfm3:
+            self._lfm3.close()
         print(f"🎉 Markdown files saved to {output_dir}")
         self._print_summary(output_dir)
     

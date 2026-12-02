@@ -248,6 +248,7 @@ class DownloadUseCase:
             assets_dir=assets_dir,
             force=getattr(args, 'force', False),
             verbose=getattr(args, 'verbose', False),
+            reread=getattr(args, 'reread', False),
         )
 
         merger = DateBasedMerger(merge_config)

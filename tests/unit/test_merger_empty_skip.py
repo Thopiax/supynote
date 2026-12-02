@@ -24,7 +24,7 @@ def _merger(directory: Path, date_str: str, extracted):
         0,
         [],
     )
-    m._extract_text_from_note = lambda _p: extracted
+    m._extract_text_from_note = lambda _p, root=None: extracted
     return m
 
 

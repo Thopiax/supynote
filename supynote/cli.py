@@ -159,6 +159,7 @@ Examples:
         help="Directory to copy markdown files to (set via SUPYNOTE_JOURNALS_DIR env var or this argument)"
     )
     merge_parser.add_argument("--force", action="store_true", help="Overwrite existing files in journals directory")
+    merge_parser.add_argument("--reread", action="store_true", help="With SUPYNOTE_READER=lfm3: re-read every page in range, ignoring the cache")
     
     args = parser.parse_args()
     
