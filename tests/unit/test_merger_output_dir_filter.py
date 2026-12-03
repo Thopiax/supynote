@@ -1,4 +1,6 @@
 """Output dirs are matched by path component under the scanned dir, not by substring of the full path."""
+import pytest
+
 from supynote.merger import DateBasedMerger, MergeConfig
 
 
@@ -35,15 +37,22 @@ def test_absolute_output_dir_excludes_only_its_contents(tmp_path):
     assert m._in_output_dir(tmp_path / "outer" / "a.pdf", tmp_path) is False
 
 
-def test_markdown_merge_finds_notes_under_substring_path(tmp_path, monkeypatch):
+class _Stop(Exception):
+    pass
+
+
+def test_markdown_merge_finds_notes_under_substring_path(tmp_path):
     data = tmp_path / "cmdx" / "xpdfsx"
     data.mkdir(parents=True)
     (data / "20260101_000000.note").write_bytes(b"")
     m = DateBasedMerger(MergeConfig(markdown_output_dir="md"))
     seen = {}
-    m._group_files_by_date = lambda files: (seen.setdefault("files", files), (_ for _ in ()).throw(StopIteration))[1]
-    try:
+
+    def capture(files):
+        seen["files"] = files
+        raise _Stop
+
+    m._group_files_by_date = capture
+    with pytest.raises(_Stop):
         m.merge_markdown_by_date(data)
-    except StopIteration:
-        pass
     assert len(seen["files"]) == 1
