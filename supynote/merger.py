@@ -83,6 +83,17 @@ class DateBasedMerger:
             self._line_arrow = os.environ.get("SUPYNOTE_LINE_ARROW", "")
         return normalize_line_arrows(apply_corrections(text, self._corrections), self._line_arrow)
 
+    def _in_output_dir(self, f: Path, directory: Path, *extra: str) -> bool:
+        """True if f sits inside an output dir of `directory`, matched by path component, not substring."""
+        for name in (self.config.pdf_output_dir, self.config.markdown_output_dir, *extra):
+            p = Path(name)
+            if p.is_absolute():
+                if f.is_relative_to(p):
+                    return True
+            elif name in f.relative_to(directory).parts[:-1]:
+                return True
+        return False
+
     def _has_timestamp_pattern(self, filename: str) -> bool:
         """Check if filename has automatic timestamp pattern (YYYYMMDD_HHMMSS)."""
         return bool(re.match(r'^\d{8}_\d{6}', filename))
@@ -197,10 +208,8 @@ class DateBasedMerger:
         # Find all PDF files, excluding output directories
         all_pdfs = list(directory.glob("**/*.pdf"))
         pdf_files = [
-            f for f in all_pdfs 
-            if self.config.pdf_output_dir not in str(f) and 
-               self.config.markdown_output_dir not in str(f) and
-               "merged_by_date" not in str(f)
+            f for f in all_pdfs
+            if not self._in_output_dir(f, directory, "merged_by_date")
         ]
         
         if not pdf_files:
@@ -439,9 +448,8 @@ class DateBasedMerger:
         
         # Exclude output directories
         note_files = [
-            f for f in note_files 
-            if self.config.pdf_output_dir not in str(f) and 
-               self.config.markdown_output_dir not in str(f)
+            f for f in note_files
+            if not self._in_output_dir(f, directory)
         ]
         
         all_files = note_files
@@ -651,8 +659,7 @@ class DateBasedMerger:
         # Exclude output directories
         note_files = [
             f for f in note_files
-            if self.config.pdf_output_dir not in str(f) and
-               self.config.markdown_output_dir not in str(f)
+            if not self._in_output_dir(f, directory)
         ]
 
         # Filter by time range (note content date, mtime fallback) — matches merge/download semantics
