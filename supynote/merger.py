@@ -311,9 +311,19 @@ class DateBasedMerger:
         text = '\n'.join(e['label'] for e in elements if e['label'].strip())
         return text if text.strip() else None
 
+    @staticmethod
+    def _page_key(note_path: Path, root: Optional[Path]) -> str:
+        # Notes in the download cache key relative to it, so `merge` (root = cache) and
+        # `download Note --merge-by-date` (root = cache/Note) share page reads.
+        downloads = DEFAULT_CACHE.parent.resolve()
+        resolved = Path(note_path).resolve()
+        if resolved.is_relative_to(downloads):
+            return resolved.relative_to(downloads).as_posix()
+        return note_path.relative_to(root).as_posix() if root else note_path.name
+
     def _lfm3_pages(self, notebook, note_path, root, device):
         cache = self._cache()
-        key = note_path.relative_to(root).as_posix() if root else note_path.name
+        key = self._page_key(note_path, root)
         inks = [hashlib.sha256(notebook.get_page(i).get_totalpath() or b"").hexdigest() for i in range(len(device))]
         due = [i for i in range(len(device)) if self.config.reread or cache.due(key, i, inks[i], READER_ID)]
         if due:
