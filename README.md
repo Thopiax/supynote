@@ -242,6 +242,19 @@ Set `SUPYNOTE_READER=lfm3` to have `supynote merge` read every page on your Mac 
 - Optional `SUPYNOTE_LINE_ARROW=↳`: rewrites line-start arrow misreadings (`→`, `->`, `L)`, `L>`, `K>`) to that symbol in the output. Off by default, since other people start lines with a real `→`; mid-line arrows are never touched.
 - Each page is read once and cached by its ink; `supynote merge --reread` forces a re-read. Opting in rewrites existing markdown on the next merge.
 
+## macOS menu bar app (optional)
+
+`macos/` holds a small menu bar app: click the pencil to run one sync (`supynote download Note --merge-by-date`), right-click for the last sync time, Open Latest Note, Show Log and Quit. A failed sync shows a short reason in a bubble; the full output is in `~/Library/Logs/Sync Supernote.log`. It is not part of the PyPI package.
+
+- Needs macOS 15 or later, the Xcode command line tools (`xcode-select --install`) and `supynote` on your PATH (`~/.local/bin`, Homebrew and `/usr/local/bin` are also searched).
+- Build from a checkout: `macos/build.sh`. It installs to `~/Applications/Sync Supernote.app` (set `APP_PATH` to change that) and signs ad hoc; set `SIGN_ID` to a signing identity of yours so macOS keeps the permissions across rebuilds.
+- It is not notarized, so there is no download: build it yourself.
+- Settings (optional): `~/.config/supynote/sync.env`, next to `vocab.txt`, plain `VAR=value` lines:
+  - `SUPYNOTE_JOURNALS_DIR`: where the dated markdown goes (default: `~/Documents/Supernote/data/markdowns`)
+  - `SUPYNOTE_READER`, `SUPYNOTE_LINE_ARROW`: see Local reader above
+  - `SUPYNOTE_AFTER_SYNC`: a shell command run after a good sync; if it fails, the sync still counts
+- First run: macOS asks to allow local network access (to find the Supernote) and, if your notes folder is in Documents, access to Documents. Allow both.
+
 ## Troubleshooting
 
 ### PDF Conversion Errors

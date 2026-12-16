@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- macOS menu bar app in `macos/` (build it yourself; not in the PyPI package). One click runs `supynote download Note --merge-by-date`; optional settings in `~/.config/supynote/sync.env`.
+
+### Fixed
+- `merge` and `download Note --merge-by-date` now share cached LFM3 page reads: notes in the download cache are keyed relative to it, whatever the merge root. Existing cache keys stay valid.
+- Device discovery ignores VPN tunnels and loopback, scans only the /24 around each real interface address, and accepts a host only if it answers HTTP on port 8089.
+- Commands exit 1 on failure and print the success line only on success. `download` fails when the device is unreachable, its listing can't be read, or every file failed (some failures only warn); `merge` fails on a write error or a missing journals dir. Nothing to download or merge is still a success.
+
 ## [0.10.1] - 2026-12-02
 
 ### Fixed

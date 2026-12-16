@@ -56,6 +56,9 @@ dev = [
 [project.scripts]
 supynote = "supynote.cli:main"
 
+[tool.hatch.build.targets.sdist]
+exclude = ["macos"]  # the menu bar app is built from a checkout, not shipped
+
 [tool.uv]
 dev-dependencies = [
     "pytest>=8.3.5",
