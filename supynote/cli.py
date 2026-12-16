@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
+import sys
 import webbrowser
 from importlib.metadata import version
 from pathlib import Path
@@ -168,14 +169,13 @@ Examples:
         return
     
     from .presentation.cli.dispatcher import CommandDispatcher
-    result = CommandDispatcher.try_dispatch(args.command, args)
-
-    if not result:
-        print("❌ Command could not be dispatched")
-        return
+    if not CommandDispatcher.try_dispatch(args.command, args):
+        print("❌ Command failed")
+        return 1
 
     print("✅ Command executed successfully")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

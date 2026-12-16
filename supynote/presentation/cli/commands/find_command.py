@@ -12,7 +12,7 @@ class FindCommand:
     def __init__(self, find_device_use_case: FindDeviceUseCase):
         self._use_case = find_device_use_case
     
-    def execute(self, args: Namespace) -> None:
+    def execute(self, args: Namespace) -> bool:
         """
         Execute the find command.
         
@@ -48,3 +48,4 @@ class FindCommand:
             print("   - Powered on")
             print("   - Connected to the same network")
             print("   - Has sharing enabled")
+        return response.found

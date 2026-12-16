@@ -12,7 +12,7 @@ class BrowseCommand:
         """Initialize the command handler."""
         self._use_case = use_case
     
-    def execute(self, args: Namespace) -> None:
+    def execute(self, args: Namespace) -> bool:
         """
         Execute the browse command.
         
@@ -31,3 +31,4 @@ class BrowseCommand:
         
         # Display result
         print(response.message)
+        return response.success

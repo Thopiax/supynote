@@ -161,3 +161,17 @@ def test_line_arrow_env_unset_leaves_output(monkeypatch, tmp_path):
         "    print(json.dumps({'id': r['id'], 'text': '-> child', 's': 0}), flush=True)\n"
     )], timeout=10)
     assert m._extract_text_from_note(tmp_path / "x.note") == ["-> child"]
+
+
+def test_key_is_the_same_from_cache_root_and_its_note_subfolder(monkeypatch, tmp_path):
+    downloads = tmp_path / "downloads"
+    monkeypatch.setattr(merger_mod, "DEFAULT_CACHE", downloads / "pages.sqlite")
+    note = downloads / "Note" / "x.note"
+    m, _ = _setup(monkeypatch, tmp_path, [Page(b"a", "d")])
+    m._extract_text_from_note(note, root=downloads)  # `supynote merge`
+    assert m._pages_read == 1
+    m2 = DateBasedMerger(m.config)
+    m2._lfm3 = Lfm3Reader(cmd=[sys.executable, "-c", "import sys; sys.exit(1)"], timeout=10)  # would fail if asked
+    assert m2._extract_text_from_note(note, root=downloads / "Note") == ["page 0"]  # `download Note --merge-by-date`
+    assert m2._pages_read == 0
+    assert PageCache(tmp_path / "c.sqlite").get("Note/x.note", 0) == "page 0"
