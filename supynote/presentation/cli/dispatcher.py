@@ -27,7 +27,7 @@ class CommandDispatcher:
         Dispatch a command to its DDD handler.
         
         Returns:
-            True if handled, False if not a DDD command
+            The command's success; False if not a DDD command
         """
         if not self.can_handle(command):
             return False
@@ -45,11 +45,7 @@ class CommandDispatcher:
             'merge': self._container.merge_command
         }
         
-        handler = command_map.get(command)
-        if handler:
-            handler.execute(args)
-        
-        return True
+        return bool(command_map[command].execute(args))
     
     @classmethod
     def try_dispatch(cls, command: str, args: Namespace) -> bool:
@@ -57,7 +53,7 @@ class CommandDispatcher:
         Try to dispatch a command through DDD architecture.
         
         This is a convenience method that creates a dispatcher and attempts dispatch.
-        Returns True if handled, False otherwise.
+        Returns True if the command succeeded, False otherwise.
         """
         try:
             dispatcher = cls()

@@ -197,13 +197,21 @@ class DateBasedMerger:
 
         return files_by_date, skipped, non_timestamp_files
     
-    def merge_pdfs_by_date(self, directory: Path) -> None:
+    def _journals_missing(self) -> bool:
+        if self.config.journals_dir and not Path(self.config.journals_dir).is_dir():
+            print(f"❌ Journals directory not found: {self.config.journals_dir}")
+            return True
+        return False
+
+    def merge_pdfs_by_date(self, directory: Path) -> bool:
         """
         Merge PDF files by date into the configured output directory.
+
+        Returns False on a write error; nothing to merge is a success.
         """
         if not PYPDF_AVAILABLE:
             print("❌ PyPDF not available. Run: uv add pypdf")
-            return
+            return False
         
         # Find all PDF files, excluding output directories
         all_pdfs = list(directory.glob("**/*.pdf"))
@@ -213,8 +221,8 @@ class DateBasedMerger:
         ]
         
         if not pdf_files:
-            print("❌ No PDF files found to merge")
-            return
+            print("ℹ️ No PDF files found to merge")
+            return True
         
         # Group by date
         files_by_date, skipped, non_timestamp_files = self._group_files_by_date(pdf_files)
@@ -224,7 +232,7 @@ class DateBasedMerger:
                 print(f"✅ No PDFs to merge ({skipped} files outside {self.config.time_range} range)")
             else:
                 print("✅ No PDFs to merge")
-            return
+            return True
         
         # Create output directory
         output_dir = directory / self.config.pdf_output_dir
@@ -235,6 +243,7 @@ class DateBasedMerger:
         if skipped > 0:
             print(f"⏭️ Skipped {skipped} files outside {self.config.time_range} range")
         
+        ok = True
         # Merge PDFs for each date
         for date_str, date_files in sorted(files_by_date.items()):
             output_file = output_dir / f"{date_str}.pdf"
@@ -263,11 +272,13 @@ class DateBasedMerger:
                     print(f"✅ Created {output_file.name} ({added} file{'s' if added != 1 else ''})")
             except Exception as e:
                 print(f"❌ Error writing {output_file.name}: {e}")
+                ok = False
             finally:
                 merger.close()
         
         print(f"🎉 Merged PDFs saved to {output_dir}")
         self._print_summary(output_dir)
+        return ok
     
     def _extract_text_from_note(self, note_path: Path, root: Optional[Path] = None) -> Optional[List[str]]:
         """Extract recognized text per page from a .note file.
@@ -449,10 +460,15 @@ class DateBasedMerger:
         return '\n'.join(bullets)
 
 
-    def merge_markdown_by_date(self, directory: Path) -> None:
+    def merge_markdown_by_date(self, directory: Path) -> bool:
         """
         Create markdown files by date from .note files only.
+
+        Returns False on a write error or a missing journals dir; nothing to merge is a success.
         """
+        if self._journals_missing():
+            return False
+
         # Find all .note files
         note_files = list(directory.glob("**/*.note"))
         
@@ -465,8 +481,8 @@ class DateBasedMerger:
         all_files = note_files
         
         if not all_files:
-            print("❌ No files found to create markdown from")
-            return
+            print("ℹ️ No files found to create markdown from")
+            return True
         
         # Group by date
         files_by_date, skipped, non_timestamp_files = self._group_files_by_date(all_files)
@@ -476,7 +492,7 @@ class DateBasedMerger:
                 print(f"✅ No files to process ({skipped} files outside {self.config.time_range} range)")
             else:
                 print("✅ No files to process")
-            return
+            return True
         
         # Create output directory
         output_dir = directory / self.config.markdown_output_dir
@@ -487,6 +503,7 @@ class DateBasedMerger:
         if skipped > 0:
             print(f"⏭️ Skipped {skipped} files outside {self.config.time_range} range")
         
+        ok = True
         # Create markdown for each date
         for date_str, date_files in sorted(files_by_date.items()):
             output_file = output_dir / f"{date_str}.md"
@@ -600,16 +617,20 @@ class DateBasedMerger:
                         print(f"  ⚠️ Journals directory not found: {journals_path}")
             except Exception as e:
                 print(f"❌ Error writing {output_file.name}: {e}")
+                ok = False
         
         if self._lfm3:
             self._lfm3.close()
         print(f"🎉 Markdown files saved to {output_dir}")
         self._print_summary(output_dir)
+        return ok
     
-    def merge_all_by_date(self, directory: Path) -> None:
+    def merge_all_by_date(self, directory: Path) -> bool:
         """
-        Merge both PDFs and create markdown files by date.
+        Merge both PDFs and create markdown files by date. Returns False if either step failed.
         """
+        if self._journals_missing():
+            return False
         print("🚀 Starting date-based merge operation...")
         print(f"📅 Time range: {self.config.time_range}")
         print(f"📁 PDF output: {self.config.pdf_output_dir}/")
@@ -619,7 +640,7 @@ class DateBasedMerger:
         print("=" * 50)
         print("PDF MERGING")
         print("=" * 50)
-        self.merge_pdfs_by_date(directory)
+        pdf_ok = self.merge_pdfs_by_date(directory)
         
         print()
         
@@ -627,10 +648,14 @@ class DateBasedMerger:
         print("=" * 50)
         print("MARKDOWN CREATION")
         print("=" * 50)
-        self.merge_markdown_by_date(directory)
+        md_ok = self.merge_markdown_by_date(directory)
         
         print()
+        if not (pdf_ok and md_ok):
+            print("❌ Merge finished with errors")
+            return False
         print("✨ All merge operations completed!")
+        return True
     
     def _print_summary(self, output_dir: Path) -> None:
         """Print summary of files in output directory."""

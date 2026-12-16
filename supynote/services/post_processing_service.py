@@ -15,8 +15,8 @@ class PostProcessingService:
         args,
         conversion_workers: int = 8,
         output_dir: Optional[Path] = None
-    ) -> None:
-        """Process downloaded files with OCR and merger."""
+    ) -> bool:
+        """Process downloaded files with OCR and merger. Returns False if the merge failed."""
         
         # OCR the converted PDFs if requested (do this BEFORE merging)
         if getattr(args, 'ocr', False):
@@ -24,7 +24,8 @@ class PostProcessingService:
         
         # Merge searchable PDFs by date if requested (do this AFTER OCR)
         if getattr(args, 'merge_by_date', False):
-            self._process_merger(local_dir, device, args, output_dir)
+            return self._process_merger(local_dir, device, args, output_dir)
+        return True
     
     def _process_ocr(self, local_dir: Path, args, conversion_workers: int) -> None:
         """Handle OCR processing."""
@@ -94,7 +95,7 @@ class PostProcessingService:
             native_service.save_warning_report(report_path)
             print(f"  📝 Full report saved to: {report_path}")
     
-    def _process_merger(self, local_dir: Path, device, args, output_dir: Optional[Path] = None) -> None:
+    def _process_merger(self, local_dir: Path, device, args, output_dir: Optional[Path] = None) -> bool:
         """Handle merger processing."""
         print("🚀 Starting merger processing...")
         from ..merger import DateBasedMerger, MergeConfig
@@ -125,4 +126,4 @@ class PostProcessingService:
             verbose=getattr(args, 'verbose', False),
         )
         merger = DateBasedMerger(merge_config)
-        merger.merge_all_by_date(local_dir)
+        return merger.merge_all_by_date(local_dir)

@@ -11,9 +11,9 @@ class DownloadCommand:
         """Initialize the command handler."""
         self._use_case = use_case
     
-    def execute(self, args: Namespace) -> None:
+    def execute(self, args: Namespace) -> bool:
         """Execute the download command."""
-        self._use_case.execute_download(args)
+        return self._use_case.execute_download(args)
 
 
 class ConvertCommand:
@@ -23,9 +23,9 @@ class ConvertCommand:
         """Initialize the command handler."""
         self._use_case = use_case
     
-    def execute(self, args: Namespace) -> None:
+    def execute(self, args: Namespace) -> bool:
         """Execute the convert command."""
-        self._use_case.execute_convert(args)
+        return self._use_case.execute_convert(args)
 
 
 class ValidateCommand:
@@ -35,9 +35,9 @@ class ValidateCommand:
         """Initialize the command handler."""
         self._use_case = use_case
     
-    def execute(self, args: Namespace) -> None:
+    def execute(self, args: Namespace) -> bool:
         """Execute the validate command."""
-        self._use_case.execute_validate(args)
+        return self._use_case.execute_validate(args)
 
 
 class OcrCommand:
@@ -47,9 +47,9 @@ class OcrCommand:
         """Initialize the command handler."""
         self._use_case = use_case
 
-    def execute(self, args: Namespace) -> None:
+    def execute(self, args: Namespace) -> bool:
         """Execute the OCR command."""
-        self._use_case.execute_ocr(args)
+        return self._use_case.execute_ocr(args)
 
 
 class MergeCommand:
@@ -59,6 +59,6 @@ class MergeCommand:
         """Initialize the command handler."""
         self._use_case = use_case
 
-    def execute(self, args: Namespace) -> None:
+    def execute(self, args: Namespace) -> bool:
         """Execute the merge command."""
-        self._use_case.execute_merge(args)
+        return self._use_case.execute_merge(args)

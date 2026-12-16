@@ -12,7 +12,7 @@ class InfoCommand:
         """Initialize the command handler."""
         self._use_case = use_case
     
-    def execute(self, args: Namespace) -> None:
+    def execute(self, args: Namespace) -> bool:
         """
         Execute the info command.
         
@@ -40,3 +40,4 @@ class InfoCommand:
                 print(f"  Local directory: {response.output_directory}")
         else:
             print(response.message)
+        return response.success

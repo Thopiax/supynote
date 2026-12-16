@@ -17,6 +17,10 @@ except ImportError:
     ASYNC_AVAILABLE = False
 
 
+class ListingError(Exception):
+    """The device could not be reached or its file listing could not be read."""
+
+
 class Supernote:
     """Simple interface to interact with Supernote devices."""
     
@@ -206,8 +210,7 @@ class Supernote:
         """Download all files from a directory (recursive) with skip logic and time filtering."""
         data = self.list_files(directory)
         if not data or "fileList" not in data:
-            print(f"❌ No files found in {directory}")
-            return 0, 0
+            raise ListingError(f"could not list '{directory}' on the device")
         
         files_to_download = []
         file_info_map = {}
@@ -302,8 +305,7 @@ class Supernote:
             # Get directory listing
             data = await self._list_files_async(directory)
             if not data or "fileList" not in data:
-                print(f"❌ No files found in {directory}")
-                return 0, 0
+                raise ListingError(f"could not list '{directory}' on the device")
             
             # Separate files and directories
             files_to_download = []
