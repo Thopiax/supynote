@@ -1,3 +1,4 @@
+import http.client
 import socket
 import ipaddress
 import subprocess
@@ -19,30 +20,68 @@ def get_local_ip():
         s.close()
 
 
-def get_active_networks() -> List[ipaddress.IPv4Network]:
-    """Get active network interfaces from the system routing table."""
-    networks = []
+def _usable(addr: str) -> Optional[ipaddress.IPv4Address]:
     try:
-        # macOS/Linux route command
-        result = subprocess.run(['route', '-n'], capture_output=True, text=True, timeout=5)
-        if result.returncode == 0:
-            for line in result.stdout.split('\n'):
-                # Look for local network routes (not default gateway)
-                if re.search(r'192\.168\.|10\.', line) and 'U' in line:
-                    parts = line.split()
-                    if len(parts) >= 3:
-                        # Extract network/interface info
-                        network_part = parts[0] if '/' in parts[0] else parts[0] + '/24'
-                        try:
-                            network = ipaddress.IPv4Network(network_part, strict=False)
-                            if network not in networks:
-                                networks.append(network)
-                        except:
-                            continue
-    except:
-        pass
-    
-    # Fallback to common networks if route parsing fails
+        ip = ipaddress.IPv4Address(addr)
+    except ValueError:
+        return None
+    return None if ip.is_loopback or ip.is_link_local else ip
+
+
+def parse_ifconfig(text: str) -> List[ipaddress.IPv4Address]:
+    """IPv4 addresses of real interfaces in `ifconfig` output (macOS/BSD).
+
+    Skips loopback and point-to-point (VPN tunnel) interfaces.
+    """
+    found, skip = [], True
+    for line in text.splitlines():
+        if line and not line[0].isspace():  # interface header: "en0: flags=8863<UP,...>"
+            flags = re.search(r"<([^>]*)>", line)
+            names = flags.group(1).split(",") if flags else []
+            skip = "LOOPBACK" in names or "POINTOPOINT" in names
+            continue
+        m = re.match(r"\s+inet (\S+)(.*)", line)
+        if m and not skip and "-->" not in m.group(2):
+            ip = _usable(m.group(1))
+            if ip:
+                found.append(ip)
+    return found
+
+
+def parse_ip_addr(text: str) -> List[ipaddress.IPv4Address]:
+    """IPv4 addresses of real interfaces in `ip -o -4 addr` output (Linux).
+
+    Skips loopback and point-to-point (VPN tunnel) interfaces: those with a peer or a /32.
+    """
+    found = []
+    for line in text.splitlines():
+        m = re.search(r"\binet (\d+\.\d+\.\d+\.\d+)(/\d+)?(\s+peer\b)?", line)
+        if not m or m.group(3) or m.group(2) == "/32":
+            continue
+        ip = _usable(m.group(1))
+        if ip:
+            found.append(ip)
+    return found
+
+
+def _run(cmd: List[str]) -> str:
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+        return result.stdout if result.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def get_active_networks() -> List[ipaddress.IPv4Network]:
+    """The /24 around each address on a real interface (no loopback, no VPN tunnels)."""
+    addresses = parse_ifconfig(_run(["ifconfig"])) or parse_ip_addr(_run(["ip", "-o", "-4", "addr"]))
+    networks = []
+    for ip in addresses:
+        network = ipaddress.IPv4Network(f"{ip}/24", strict=False)
+        if network not in networks:
+            networks.append(network)
+
+    # Fallback to common networks if neither command parses
     if not networks:
         local_ip = get_local_ip()
         networks.append(ipaddress.IPv4Network(local_ip + "/24", strict=False))
@@ -50,8 +89,21 @@ def get_active_networks() -> List[ipaddress.IPv4Network]:
             network = ipaddress.IPv4Network(net_str)
             if network not in networks:
                 networks.append(network)
-    
+
     return networks
+
+
+def answers_http(ip: str, port: int = PORT, timeout: float = 3) -> bool:
+    """True if the host returns an HTTP response. A VPN gateway can accept TCP but reset HTTP."""
+    conn = http.client.HTTPConnection(ip, port, timeout=timeout)
+    try:
+        conn.request("GET", "/")
+        conn.getresponse()
+        return True
+    except (OSError, http.client.HTTPException):
+        return False
+    finally:
+        conn.close()
 
 
 def scan_host(ip):
@@ -59,9 +111,9 @@ def scan_host(ip):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
             sock.settimeout(TIMEOUT)
             sock.connect((ip, PORT))
-            return ip
-    except:
+    except OSError:
         return None
+    return ip if answers_http(ip) else None
 
 
 def find_device():
