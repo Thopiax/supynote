@@ -54,8 +54,9 @@ func loginAction(_ status: SMAppService.Status) -> LoginAction {
 }
 
 /// Register at login on the very first launch only, so turning it off later sticks.
+/// A never-registered app reports `.notFound`, not `.notRegistered`.
 func shouldRegisterOnFirstLaunch(offered: Bool, status: SMAppService.Status) -> Bool {
-    !offered && status == .notRegistered
+    !offered && status != .enabled && status != .requiresApproval
 }
 
 /// Where the dated notes land, as `sync.sh --notes-dir` reports it.
@@ -145,10 +146,12 @@ final class App: NSObject, NSApplicationDelegate {
     /// The app is meant to stay running: ask macOS to open it at login, once.
     private func offerLoginItem() {
         let defaults = UserDefaults.standard
-        let offered = defaults.bool(forKey: "loginItemOffered")
+        guard !defaults.bool(forKey: "loginItemOffered") else { return }
+        if shouldRegisterOnFirstLaunch(offered: false, status: SMAppService.mainApp.status) {
+            // Not remembered on failure, so the next launch tries again.
+            do { try SMAppService.mainApp.register() } catch { return NSLog("Open at Login: %@", error.localizedDescription) }
+        }
         defaults.set(true, forKey: "loginItemOffered")
-        guard shouldRegisterOnFirstLaunch(offered: offered, status: SMAppService.mainApp.status) else { return }
-        do { try SMAppService.mainApp.register() } catch { NSLog("Open at Login: %@", error.localizedDescription) }
     }
 
     @objc private func toggleLogin() {
@@ -212,8 +215,12 @@ final class App: NSObject, NSApplicationDelegate {
                 try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                 try FileManager.default.copyItem(at: url, to: copy)
                 copies.append(copy)
-            } catch { fail("Can’t read \(url.lastPathComponent).") }
+            } catch {
+                try? FileManager.default.removeItem(at: dir)
+                fail("Can’t read \(url.lastPathComponent).")
+            }
         }
+        guard !copies.isEmpty else { return }
         waiting.append(copies)
         sendNext()
     }
@@ -312,6 +319,7 @@ if CommandLine.arguments.contains("--self-check") {
     assert(loginAction(.enabled) == .unregister && loginAction(.requiresApproval) == .openSettings)
     assert(loginAction(.notRegistered) == .register && loginAction(.notFound) == .register)
     assert(shouldRegisterOnFirstLaunch(offered: false, status: .notRegistered))
+    assert(shouldRegisterOnFirstLaunch(offered: false, status: .notFound))
     assert(!shouldRegisterOnFirstLaunch(offered: true, status: .notRegistered))
     assert(!shouldRegisterOnFirstLaunch(offered: false, status: .enabled))
     assert(!shouldRegisterOnFirstLaunch(offered: false, status: .requiresApproval))

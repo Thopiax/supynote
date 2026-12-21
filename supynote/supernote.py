@@ -3,6 +3,7 @@ import json
 import os
 import requests
 from bs4 import BeautifulSoup
+import unicodedata
 from pathlib import Path
 from typing import Dict, List, Optional
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -19,6 +20,20 @@ except ImportError:
 
 class ListingError(Exception):
     """The device could not be reached or its file listing could not be read."""
+
+
+def _nfc(name: str) -> str:
+    """macOS may hand us NFD names; the device and the comparison use NFC."""
+    return unicodedata.normalize("NFC", name)
+
+
+def _page_json(script: str) -> str:
+    """The JSON in the page's `const json = '...'` line: first quote to the last quote on that line.
+
+    A filename may hold an apostrophe, raw or as `\\'`; later lines of the script hold more quotes.
+    """
+    line = script.split("const json = ", 1)[1].split("\n", 1)[0]
+    return line[line.index("'") + 1 : line.rindex("'")].replace("\\'", "'")
 
 
 class SendError(Exception):
@@ -153,7 +168,7 @@ class Supernote:
             script_tag = soup.find("script", string=lambda text: text and "const json" in text)
             
             if script_tag:
-                json_data = script_tag.string.split("const json = ")[1].strip().split("'")[1]
+                json_data = _page_json(script_tag.string)
                 data = json.loads(json_data)
                 return data
                 
@@ -170,11 +185,11 @@ class Supernote:
         Raises SendError with a plain reason if the upload isn't confirmed by a fresh listing.
         """
         listing = self.list_files(inbox)
-        taken = {item["name"] for item in listing["fileList"]} if listing and "fileList" in listing else None
-        name = path.name
+        taken = {_nfc(item["name"]) for item in listing["fileList"]} if listing and "fileList" in listing else None
+        name = _nfc(path.name)
         # A listing we can't read means we can't know the name is free: stamp it.
         if taken is None or name in taken:
-            name = f"{path.stem}-{datetime.now():%Y%m%d-%H%M%S}{path.suffix}"
+            name = _nfc(f"{path.stem}-{datetime.now():%Y%m%d-%H%M%S}{path.suffix}")
         try:
             with open(path, "rb") as f:
                 response = requests.post(
@@ -187,7 +202,7 @@ class Supernote:
         except (requests.RequestException, OSError) as e:
             raise SendError(f"Error connecting to device: {e}") from e
         listing = self.list_files(inbox)
-        if not listing or name not in {item["name"] for item in listing.get("fileList", [])}:
+        if not listing or name not in {_nfc(item["name"]) for item in listing.get("fileList", [])}:
             raise SendError(f"{name} did not show up in the Supernote INBOX.")
         return name
 
@@ -435,7 +450,7 @@ class Supernote:
                 script_tag = soup.find("script", string=lambda text: text and "const json" in text)
                 
                 if script_tag:
-                    json_data = script_tag.string.split("const json = ")[1].strip().split("'")[1]
+                    json_data = _page_json(script_tag.string)
                     data = json.loads(json_data)
                     return data
                     

@@ -2,6 +2,7 @@
 import json
 import re
 import sys
+import unicodedata
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -21,7 +22,7 @@ def tmp_home(monkeypatch, tmp_path):
 @pytest.fixture
 def inbox():
     """A fake INBOX. `existing` names are listed; `refuse` names are accepted but never listed."""
-    state = {"files": {}, "posts": [], "refuse": set(), "listing_broken": False}
+    state = {"files": {}, "posts": [], "refuse": set(), "listing_broken": False, "quote": "\\u0027"}
 
     class Device(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -30,9 +31,10 @@ def inbox():
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
-            listing = {"fileList": [{"name": n, "uri": f"/INBOX/{n}", "isDirectory": False} for n in state["files"]]}
-            payload = json.dumps(listing).replace("'", "\\u0027")  # the page wraps the JSON in single quotes
-            body = f"<html><script>const json = '{payload}'</script></html>".encode()
+            listing = {"fileList": [{"name": unicodedata.normalize("NFD", n) if state.get("nfd_listing") else n, "uri": f"/INBOX/{n}", "isDirectory": False} for n in state["files"]]}
+            payload = json.dumps(listing).replace("'", state["quote"])  # the page wraps the JSON in single quotes
+            # more JS with quotes follows the JSON line, as on the real page
+            body = f"<html><script>\nconst json = '{payload}';\nconsole.log('json=' + json);\n</script></html>".encode()
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -139,3 +141,28 @@ def test_unreachable_device_fails(monkeypatch, capsys, inbox, tmp_path):
     code, out = send(monkeypatch, capsys, inbox, make(tmp_path, "a.pdf"), port="1")
     assert code == 1
     assert "❌ a.pdf: Error connecting to device" in out
+
+
+@pytest.mark.parametrize("quote", ["'", "\\'", "\\u0027"])
+def test_apostrophes_in_listed_names_do_not_break_the_listing(monkeypatch, capsys, inbox, tmp_path, quote):
+    inbox["quote"] = quote
+    inbox["files"]["it's here.pdf"] = b"old"
+    code, out = send(monkeypatch, capsys, inbox, make(tmp_path, "it's here.pdf"), make(tmp_path, "b.pdf"))
+    assert code == 0, out
+    assert inbox["files"]["it's here.pdf"] == b"old"  # collision seen, so stamped, not overwritten
+    assert "b.pdf" in inbox["files"] and len(inbox["files"]) == 3
+
+
+def test_nfd_and_nfc_names_are_the_same_name(monkeypatch, capsys, inbox, tmp_path):
+    inbox["files"][unicodedata.normalize("NFC", "café.pdf")] = b"old"
+    code, _ = send(monkeypatch, capsys, inbox, make(tmp_path, unicodedata.normalize("NFD", "café.pdf")))
+    assert code == 0
+    assert inbox["files"][unicodedata.normalize("NFC", "café.pdf")] == b"old"
+    assert all(n == unicodedata.normalize("NFC", n) for n in inbox["files"])
+    assert len(inbox["files"]) == 2
+
+
+def test_listing_stored_as_nfd_still_confirms_the_upload(monkeypatch, capsys, inbox, tmp_path):
+    inbox["nfd_listing"] = True
+    code, out = send(monkeypatch, capsys, inbox, make(tmp_path, "café.pdf"))
+    assert code == 0, out

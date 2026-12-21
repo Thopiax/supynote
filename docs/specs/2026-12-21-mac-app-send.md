@@ -26,7 +26,7 @@ Confirmed 2026-12-21 on the real tablet: `POST http://<ip>:8089/INBOX`, multipar
 
 ## 3. Always running
 
-- The app registers itself as a login item with `SMAppService.mainApp` (no LaunchAgent, no helper), once, on first launch. That is remembered in UserDefaults (`loginItemOffered`), so turning it off later is respected and never undone.
+- The app registers itself as a login item with `SMAppService.mainApp` (no LaunchAgent, no helper), once, on first launch (a never-registered app reports `.notFound`, so register unless `.enabled` or `.requiresApproval`). That is remembered once registered (or already in place) in UserDefaults (`loginItemOffered`), so turning it off later is respected and never undone.
 - Menu item "Open at Login" with a checkmark read from the live `SMAppService.mainApp.status`. `.requiresApproval` opens System Settings' Login Items from the item. A failed registration shows its reason in the error bubble when the user clicked the item; on first launch it is only logged.
 - Quit still quits until next login.
 - Launching the app again while it runs: LaunchServices opens a bundle once and activates the running copy (only `open -n` or running the executable directly makes a second one), so no extra code.
