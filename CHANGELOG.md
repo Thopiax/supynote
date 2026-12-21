@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `supynote send FILE...` uploads PDF and EPUB files to the tablet's `INBOX`, never overwriting (a taken name gets the date and time), and confirms each one by listing `INBOX` again.
 - The menu bar app sends files: drop them on the icon, "Send File…", or Open With (also usable from the print dialog). One job at a time; files that arrive during a sync or send wait their turn.
+- The menu bar app has Stop Syncing / Stop Sending in its menu: it stops the whole job, then sends any waiting files. Files written by `download` (the .note cache, converted PDFs, merged PDFs, dated markdown and its mirror into the journals folder) are now written to a `.part` file and renamed when complete, so an interrupted sync can't leave a truncated file; before, a half-downloaded .note with no size in the listing was skipped as done, and a half-written dated markdown replaced the old entry.
 - The menu bar app opens at login (registered once on first launch; "Open at Login" in the menu turns it off for good).
 
 ### Fixed

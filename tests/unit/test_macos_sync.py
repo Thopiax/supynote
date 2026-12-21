@@ -148,3 +148,41 @@ def test_app_builds_and_passes_self_check(tmp_path):
     plist = (tmp_path / "Sync Supernote.app" / "Contents" / "Info.plist").read_text()
     assert "io.github.thopiax.supynote.sync" in plist
     assert "com.adobe.pdf" in plist and "org.idpf.epub-container" in plist and "Alternate" in plist
+
+
+@pytest.mark.skipif(not shutil.which("perl"), reason="the app starts jobs through perl")
+def test_killing_the_job_group_leaves_no_child(tmp_path):
+    """The app runs sync.sh as perl -e 'setpgrp(0,0); exec @ARGV' bash ...; killpg must reach supynote, tee and its children."""
+    import signal
+    import time
+
+    home = tmp_path / "home"
+    home.mkdir()
+    stub = tmp_path / "bin"
+    stub.mkdir()
+    marker = f"sleep {os.getpid() % 1000 + 3000}.{time.time_ns() % 1000:03d}"  # a unique command line
+    (stub / "supynote").write_text(f"#!/bin/bash\n{marker} &\n{marker}\nwait\n")
+    (stub / "supynote").chmod(0o755)
+    env = {"HOME": str(home), "PATH": f"{stub}:/usr/bin:/bin", "SUPYNOTE_SYNC_ENV": str(tmp_path / "none")}
+    job = subprocess.Popen(
+        ["/usr/bin/perl", "-e", "setpgrp(0, 0); exec @ARGV", "/bin/bash", str(MACOS / "sync.sh")],
+        env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+
+    def alive():
+        return subprocess.run(["pgrep", "-f", marker], capture_output=True).returncode == 0
+
+    try:
+        deadline = time.time() + 10
+        while not alive() and time.time() < deadline:
+            time.sleep(0.05)
+        assert alive(), "the stub never started its children"
+        assert os.getpgid(job.pid) == job.pid
+        os.killpg(job.pid, signal.SIGTERM)
+        job.wait(timeout=10)
+        deadline = time.time() + 10
+        while alive() and time.time() < deadline:
+            time.sleep(0.05)
+        assert not alive(), "a child survived the stop"
+    finally:
+        subprocess.run(["pkill", "-f", marker])

@@ -9,6 +9,7 @@ from typing import Dict, List, Optional
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from .converter import PDFConverter
+from .atomic import atomic_open, part_path
 
 try:
     import aiohttp
@@ -270,7 +271,7 @@ class Supernote:
                 print(f"🔍 First 200 chars: {response.content[:200]}")
                 return False
             
-            with open(local_path, 'wb') as f:
+            with atomic_open(local_path) as f:
                 f.write(response.content)
             
             print(f"✅ Downloaded to {local_path}")
@@ -482,9 +483,16 @@ class Supernote:
                     response.raise_for_status()
                     
                     # Stream the file to disk for memory efficiency
-                    async with aiofiles.open(local_path, 'wb') as f:
-                        async for chunk in response.content.iter_chunked(8192):  # 8KB chunks
-                            await f.write(chunk)
+                    # Into a .part file, renamed when complete: a kill must not leave a truncated note
+                    # that a later size-less listing would skip as already downloaded.
+                    tmp = part_path(local_path)
+                    try:
+                        async with aiofiles.open(tmp, 'wb') as f:
+                            async for chunk in response.content.iter_chunked(8192):  # 8KB chunks
+                                await f.write(chunk)
+                        os.replace(tmp, local_path)
+                    finally:
+                        tmp.unlink(missing_ok=True)
                 
                 print(f"✅ Downloaded to {local_path}")
                 return True

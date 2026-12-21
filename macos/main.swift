@@ -40,6 +40,34 @@ func outcome(exit code: Int32, log: String, job: Job) -> Phase {
     return .failed(last.map { String($0.dropFirst(2)) } ?? "The \(job == .sync ? "sync" : "send") stopped early. The log has the details.")
 }
 
+/// The menu line that stops the running job; none when nothing runs.
+func stopTitle(_ phase: Phase) -> String? {
+    switch phase {
+    case .working(.sync): "Stop Syncing"
+    case .working(.send): "Stop Sending"
+    default: nil
+    }
+}
+
+/// A job ended by our own stop (signal, or bash's 128+n after its EXIT trap) is "stopped". One that
+/// ended by itself, even at the very moment of the click, keeps its real result.
+func wasStopped(requested: Bool, signaled: Bool, code: Int32) -> Bool {
+    requested && (signaled || code == 128 + SIGTERM || code == 128 + SIGKILL)
+}
+
+/// SIGTERM the whole process group (bash, supynote, tee, after-sync children), wait for it to empty,
+/// and SIGKILL it if it hasn't after `grace` seconds. Returns only when no member is left.
+func terminateGroup(_ pgid: pid_t, grace: TimeInterval = 3) {
+    kill(pgid, SIGTERM)  // before the child has made its own group, the group doesn't exist yet
+    killpg(pgid, SIGTERM)
+    var waited = 0.0
+    while killpg(pgid, 0) == 0, waited < grace + 10 {
+        if waited >= grace { killpg(pgid, SIGKILL) }
+        usleep(50_000)
+        waited += 0.05
+    }
+}
+
 /// Only PDF and EPUB go to the tablet.
 func sendable(_ url: URL) -> Bool { ["pdf", "epub"].contains(url.pathExtension.lowercased()) }
 
@@ -115,6 +143,7 @@ final class App: NSObject, NSApplicationDelegate {
     private let icon = Icon()
     private let popover = NSPopover()
     private var process: Process?
+    private var stopping = false
     private var sending: [URL] = []  // the copies being sent now
     private var waiting: [[URL]] = []  // batches that arrived while busy, in order
     private var phase = Phase.idle { didSet { render() } }
@@ -164,7 +193,7 @@ final class App: NSObject, NSApplicationDelegate {
         } catch { fail(error.localizedDescription) }
     }
 
-    func applicationWillTerminate(_ note: Notification) { process?.terminate() }
+    func applicationWillTerminate(_ note: Notification) { if let run = process { terminateGroup(run.processIdentifier) } }
 
     private func render() {
         let image = NSImage(systemSymbolName: phase.symbol, accessibilityDescription: nil)!
@@ -190,12 +219,13 @@ final class App: NSObject, NSApplicationDelegate {
         FileManager.default.createFile(atPath: logURL.path, contents: nil)
         guard let log = try? FileHandle(forWritingTo: logURL) else { return fail("Can’t write the sync log.") }
         let run = Process()
-        run.executableURL = URL(fileURLWithPath: "/bin/bash")
-        run.arguments = arguments
+        // perl gives the job its own process group (pid == pgid) and becomes bash, so Stop can reach every child.
+        run.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
+        run.arguments = ["-e", "setpgrp(0, 0); exec @ARGV", "/bin/bash"] + arguments
         run.standardOutput = log
         run.standardError = log
         run.terminationHandler = { [weak self] ended in
-            DispatchQueue.main.async { self?.finish(ended.terminationStatus, job) }
+            DispatchQueue.main.async { self?.finish(ended.terminationStatus, ended.terminationReason == .uncaughtSignal, job) }
         }
         do { try run.run() } catch { return fail("Couldn’t start the \(job == .sync ? "sync" : "send").") }
         process = run
@@ -231,17 +261,39 @@ final class App: NSObject, NSApplicationDelegate {
         start(.send, [script, "--send"] + sending.map(\.path))
     }
 
-    private func finish(_ code: Int32, _ job: Job) {
+    @objc private func stopJob() {
+        guard let run = process, !stopping else { return }
+        stopping = true
+        DispatchQueue.global().async { terminateGroup(run.processIdentifier) }
+    }
+
+    private func finish(_ code: Int32, _ signaled: Bool, _ job: Job) {
+        guard let run = process else { return }
+        guard stopping else { return conclude(code, signaled, job) }
+        // Stopped: start nothing until every process of the job is gone.
+        DispatchQueue.global().async {
+            terminateGroup(run.processIdentifier)
+            DispatchQueue.main.async { self.conclude(code, signaled, job) }
+        }
+    }
+
+    private func conclude(_ code: Int32, _ signaled: Bool, _ job: Job) {
+        let stopped = wasStopped(requested: stopping, signaled: signaled, code: code)
         process = nil
+        stopping = false
         for copy in sending { try? FileManager.default.removeItem(at: copy.deletingLastPathComponent()) }
         sending = []
-        switch outcome(exit: code, log: (try? String(contentsOf: logURL, encoding: .utf8)) ?? "", job: job) {
-        case .failed(let why): fail(why)
-        default:
-            if job == .sync { lastSync = .now }
-            phase = .done(job)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
-                if self?.phase == .done(job) { self?.phase = .idle }
+        if stopped {
+            phase = .idle  // no bubble, no checkmark, lastSync untouched
+        } else {
+            switch outcome(exit: code, log: (try? String(contentsOf: logURL, encoding: .utf8)) ?? "", job: job) {
+            case .failed(let why): fail(why)
+            default:
+                if job == .sync { lastSync = .now }
+                phase = .done(job)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+                    if self?.phase == .done(job) { self?.phase = .idle }
+                }
             }
         }
         sendNext()
@@ -274,7 +326,9 @@ final class App: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.autoenablesItems = false
         let synced = lastSync.map { "Last synced \($0.formatted(.relative(presentation: .named)))" } ?? "Not synced yet"
-        menu.addItem(withTitle: phase == .working(.sync) ? "Syncing…" : phase == .working(.send) ? "Sending…" : synced, action: nil, keyEquivalent: "").isEnabled = false
+        let line = stopping ? "Stopping…" : phase == .working(.sync) ? "Syncing…" : phase == .working(.send) ? "Sending…" : synced
+        menu.addItem(withTitle: line, action: nil, keyEquivalent: "").isEnabled = false
+        if !stopping, let title = stopTitle(phase) { menu.addItem(withTitle: title, action: #selector(stopJob), keyEquivalent: "").target = self }
         menu.addItem(.separator())
         for (title, action) in [("Send File…", #selector(chooseFiles)), ("Open Latest Note", #selector(openLatest)), ("Show Log", #selector(showLog))] {
             menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
@@ -313,6 +367,12 @@ if CommandLine.arguments.contains("--self-check") {
     assert(outcome(exit: 1, log: "noise\n\n❌ Can’t find it.\n", job: .send) == .failed("Can’t find it."))
     assert(outcome(exit: 15, log: "", job: .sync) == .failed("The sync stopped early. The log has the details."))
     assert(outcome(exit: 15, log: "", job: .send) == .failed("The send stopped early. The log has the details."))
+    assert(stopTitle(.working(.sync)) == "Stop Syncing" && stopTitle(.working(.send)) == "Stop Sending")
+    assert(stopTitle(.idle) == nil && stopTitle(.done(.sync)) == nil && stopTitle(.failed("x")) == nil)
+    assert(wasStopped(requested: true, signaled: true, code: 15) && wasStopped(requested: true, signaled: false, code: 143))
+    assert(!wasStopped(requested: true, signaled: false, code: 0))  // finished by itself as Stop was clicked
+    assert(!wasStopped(requested: true, signaled: false, code: 1))
+    assert(!wasStopped(requested: false, signaled: true, code: 15))  // killed by someone else: a failure
     assert(Phase.working(.send).label == "Sending to Supernote" && Phase.done(.send).label == "Sent to Supernote")
     assert(sendable(URL(fileURLWithPath: "/a/B.PDF")) && sendable(URL(fileURLWithPath: "/a/b.epub")))
     assert(!sendable(URL(fileURLWithPath: "/a/b.txt")) && !sendable(URL(fileURLWithPath: "/a/pdf")))

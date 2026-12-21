@@ -32,6 +32,12 @@ Confirmed 2026-12-21 on the real tablet: `POST http://<ip>:8089/INBOX`, multipar
 - Launching the app again while it runs: LaunchServices opens a bundle once and activates the running copy (only `open -n` or running the executable directly makes a second one), so no extra code.
 - `--self-check` registers nothing. The decision logic is pure and self-checked; the registration itself is not exercised in tests.
 
+## 4. Stop
+
+- Right-click menu: "Stop Syncing" or "Stop Sending" under the status line while a job runs. Left click does nothing while busy.
+- Stop ends the job's whole process group (jobs start through perl's `setpgrp`), waits until it is empty, SIGKILLs after 3 s, then sends any waiting files at once. No bubble, no checkmark, `lastSync` unchanged. A job that finished by itself keeps its real result. Quit uses the same function.
+- Writers `download` goes through write to `.<name>.part` in the same folder and `os.replace` it (`supynote/atomic.py`), so a kill never leaves a truncated file.
+
 ## Checks
 
 - pytest: upload against a local mock server (path, field, filename including accents and spaces, exact bytes), name collision, wrong type, one failure among several, missing after upload, exit codes.

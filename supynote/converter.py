@@ -5,6 +5,7 @@ from typing import Optional, List, Union
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 import re
+from .atomic import atomic_open
 
 try:
     import supernotelib as sn
@@ -190,7 +191,7 @@ class PDFConverter:
             
             # Write to file with error handling
             try:
-                with open(output_path, 'wb') as f:
+                with atomic_open(output_path) as f:
                     f.write(pdf_content)
             except Exception as e:
                 print(f"❌ Failed to write PDF file {output_path}: {e}")

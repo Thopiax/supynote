@@ -21,6 +21,7 @@ try:
 except ImportError:
     SUPERNOTELIB_AVAILABLE = False
 
+from supynote.atomic import atomic_copy, atomic_open
 from supynote.reading.cache import DEFAULT_CACHE, PageCache
 from supynote.reading.lfm3 import READER_ID, Lfm3Reader, ReaderUnavailable
 from supynote.reading.vocab import apply_corrections, load_corrections, load_vocab, normalize_line_arrows
@@ -266,7 +267,7 @@ class DateBasedMerger:
 
             # Write merged PDF — one concise line per date unless verbose
             try:
-                with open(output_file, 'wb') as output:
+                with atomic_open(output_file) as output:
                     merger.write(output)
                 if self.config.verbose:
                     print(f"✅ Created {output_file.name} ({added} file{'s' if added != 1 else ''})")
@@ -589,7 +590,7 @@ class DateBasedMerger:
                 print(f"  ⏭️ No recognized text for {date_str}.md, skipping (kept existing)")
                 continue
             try:
-                with open(output_file, 'w', encoding='utf-8') as f:
+                with atomic_open(output_file, 'w', encoding='utf-8') as f:
                     # Join with single newline between sections
                     f.write(content)
                 if self.config.verbose:
@@ -606,10 +607,9 @@ class DateBasedMerger:
                     if output_file.parent.resolve() == journals_path.resolve():
                         pass  # Already written directly to journals_dir
                     elif journals_path.exists():
-                        import shutil
                         journal_file = journals_path / output_file.name
                         existed = journal_file.exists()
-                        shutil.copy2(output_file, journal_file)
+                        atomic_copy(output_file, journal_file)
                         if self.config.verbose:
                             action = "Overwrote" if existed else "Copied to"
                             print(f"  📔 {action} journals: {journal_file}")
