@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the menu bar app, then runs its self-check.
+# Builds the menu bar app, then runs its self-check. Nothing here registers a login item or launches the app.
 #   APP_PATH  output bundle (default: ~/Applications/Sync Supernote.app)
 #   SIGN_ID   signing identity (default: ad hoc). A stable identity keeps macOS permissions across rebuilds.
 set -euo pipefail
@@ -20,6 +20,12 @@ cat > "$app/Contents/Info.plist" <<'P'
 <key>CFBundleShortVersionString</key><string>1.0</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>LSUIElement</key><true/>
+<key>CFBundleDocumentTypes</key><array><dict>
+<key>CFBundleTypeName</key><string>PDF or EPUB</string>
+<key>CFBundleTypeRole</key><string>Viewer</string>
+<key>LSHandlerRank</key><string>Alternate</string>
+<key>LSItemContentTypes</key><array><string>com.adobe.pdf</string><string>org.idpf.epub-container</string></array>
+</dict></array>
 <key>NSLocalNetworkUsageDescription</key><string>Finds your Supernote on the local network.</string>
 <key>NSDocumentsFolderUsageDescription</key><string>Saves your notes to the folder you chose.</string>
 </dict></plist>

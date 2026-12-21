@@ -244,7 +244,7 @@ Set `SUPYNOTE_READER=lfm3` to have `supynote merge` read every page on your Mac 
 
 ## macOS menu bar app (optional)
 
-`macos/` holds a small menu bar app: click the pencil to run one sync (`supynote download Note --merge-by-date`), right-click for the last sync time, Open Latest Note, Show Log and Quit. A failed sync shows a short reason in a bubble; the full output is in `~/Library/Logs/Sync Supernote.log`. It is not part of the PyPI package.
+`macos/` holds a small menu bar app: click the pencil to run one sync (`supynote download Note --merge-by-date`), right-click for the last sync time, Send File…, Open Latest Note, Show Log, Open at Login and Quit. Drop PDF or EPUB files on the pencil (or use Send File…) to put them in the tablet's `INBOX`; the CLI does the same with `supynote send book.pdf`. On first launch the app adds itself to your login items so it is always there; "Open at Login" turns that off, and it stays off. A failed sync shows a short reason in a bubble; the full output is in `~/Library/Logs/Sync Supernote.log`. It is not part of the PyPI package.
 
 - Needs macOS 15 or later, the Xcode command line tools (`xcode-select --install`) and `supynote` on your PATH (`~/.local/bin`, Homebrew and `/usr/local/bin` are also searched).
 - Build from a checkout: `macos/build.sh`. It installs to `~/Applications/Sync Supernote.app` (set `APP_PATH` to change that) and signs ad hoc; set `SIGN_ID` to a signing identity of yours so macOS keeps the permissions across rebuilds.
@@ -253,6 +253,7 @@ Set `SUPYNOTE_READER=lfm3` to have `supynote merge` read every page on your Mac 
   - `SUPYNOTE_JOURNALS_DIR`: where the dated markdown goes (default: `~/Documents/Supernote/data/markdowns`)
   - `SUPYNOTE_READER`, `SUPYNOTE_LINE_ARROW`: see Local reader above
   - `SUPYNOTE_AFTER_SYNC`: a shell command run after a good sync; if it fails, the sync still counts
+- Send to Supernote from the print dialog: `mkdir -p ~/Library/PDF\ Services && ln -s ~/Applications/Sync\ Supernote.app ~/Library/PDF\ Services/Send\ to\ Supernote`. "Open With" in Finder works too. Files are never overwritten: a name already in `INBOX` gets the date and time added.
 - First run: macOS asks to allow local network access (to find the Supernote) and, if your notes folder is in Documents, access to Documents. Allow both.
 
 ## Troubleshooting

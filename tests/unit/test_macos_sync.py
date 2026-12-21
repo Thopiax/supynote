@@ -12,11 +12,13 @@ pytestmark = pytest.mark.skipif(not MACOS.is_dir(), reason="macos/ is not in the
 
 STUB = """#!/bin/bash
 echo "$@" > "$HOME/called"
+printf '%s\n' "$@" > "$HOME/args"
 echo "${SUPYNOTE_READER:-unset}" > "$HOME/reader"
 case "$STUB_MODE" in
   notfound) echo "❌ No Supernote device found. Use --ip to specify manually."; echo "❌ Command failed"; exit 1 ;;
   unreachable) echo "❌ Error connecting to device: refused"; echo "❌ Command failed"; exit 1 ;;
   updatefail) echo "❌ Error writing 2099-01-01.md: disk full"; echo "❌ Command failed"; exit 1 ;;
+  rejected) echo "❌ b.txt: only PDF and EPUB files can be sent."; echo "❌ Command failed"; exit 1 ;;
   *) echo "✅ Command executed successfully" ;;
 esac
 """
@@ -98,6 +100,33 @@ def test_missing_journals_dir_fails_before_downloading(sync, tmp_path):
     assert not (home / "called").exists()
 
 
+def test_send_passes_each_filename_as_one_argument(sync):
+    names = ["my book.pdf", "it's \"x\" $(touch pwned).epub"]
+    code, last, home = sync("ok", None, "--send", *names)
+    assert code == 0
+    assert last == "✅ Sent to Supernote."
+    assert (home / "args").read_text().splitlines() == ["send", *names]
+    assert not (home / "pwned").exists()
+
+
+@pytest.mark.parametrize("mode", ["notfound", "unreachable"])
+def test_send_device_out_of_reach(sync, mode):
+    code, last, _ = sync(mode, None, "--send", "a.pdf")
+    assert code == 1
+    assert last == "❌ Can’t find your Supernote. Turn on its screen and Browse & Access, then try again."
+
+
+def test_send_failure_shows_the_reason(sync):
+    code, last, _ = sync("rejected", None, "--send", "b.txt")
+    assert code == 1
+    assert last == "❌ b.txt: only PDF and EPUB files can be sent."
+
+
+def test_send_does_not_sync(sync):
+    _, _, home = sync("ok", None, "--send", "a.pdf")
+    assert "download" not in (home / "called").read_text()
+
+
 def test_notes_dir_defaults_to_supynote_markdowns(sync):
     _, last, home = sync("ok", None, "--notes-dir")
     assert last == f"{home}/Documents/Supernote/data/markdowns"
@@ -118,3 +147,4 @@ def test_app_builds_and_passes_self_check(tmp_path):
     assert done.stdout.strip().splitlines()[-1] == "ok"
     plist = (tmp_path / "Sync Supernote.app" / "Contents" / "Info.plist").read_text()
     assert "io.github.thopiax.supynote.sync" in plist
+    assert "com.adobe.pdf" in plist and "org.idpf.epub-container" in plist and "Alternate" in plist

@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - macOS menu bar app in `macos/` (build it yourself; not in the PyPI package). One click runs `supynote download Note --merge-by-date`; optional settings in `~/.config/supynote/sync.env`.
 
+- `supynote send FILE...` uploads PDF and EPUB files to the tablet's `INBOX`, never overwriting (a taken name gets the date and time), and confirms each one by listing `INBOX` again.
+- The menu bar app sends files: drop them on the icon, "Send File…", or Open With (also usable from the print dialog). One job at a time; files that arrive during a sync or send wait their turn.
+- The menu bar app opens at login (registered once on first launch; "Open at Login" in the menu turns it off for good).
+
 ### Fixed
 - `merge` and `download Note --merge-by-date` now share cached LFM3 page reads: notes in the download cache are keyed relative to it, whatever the merge root. Existing cache keys stay valid.
 - Device discovery ignores VPN tunnels and loopback, scans only the /24 around each real interface address, and accepts a host only if it answers HTTP on port 8089.
