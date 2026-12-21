@@ -21,6 +21,38 @@ class ListingError(Exception):
     """The device could not be reached or its file listing could not be read."""
 
 
+class SendError(Exception):
+    """A file could not be put on the device; the message is the plain reason."""
+
+
+class _MultipartFile:
+    """multipart/form-data body with one `file` part, streamed from disk with a Content-Length.
+
+    requests' `files=` reads the whole file into memory and a generator would go out chunked,
+    which the device may not accept; this has `__len__` so requests sends a plain Content-Length.
+    """
+    BOUNDARY = "----supynoteboundary7f3a9c"
+    CONTENT_TYPE = f"multipart/form-data; boundary={BOUNDARY}"
+
+    def __init__(self, name: str, fileobj, size: int):
+        quoted = name.replace("\\", "\\\\").replace('"', "%22").replace("\r", "%0D").replace("\n", "%0A")
+        self._head = (
+            f'--{self.BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="{quoted}"\r\n'
+            "Content-Type: application/octet-stream\r\n\r\n"
+        ).encode()
+        self._tail = f"\r\n--{self.BOUNDARY}--\r\n".encode()
+        self._file, self._size = fileobj, size
+
+    def __len__(self) -> int:
+        return len(self._head) + self._size + len(self._tail)
+
+    def __iter__(self):
+        yield self._head
+        while chunk := self._file.read(1 << 20):
+            yield chunk
+        yield self._tail
+
+
 class Supernote:
     """Simple interface to interact with Supernote devices."""
     
@@ -132,6 +164,33 @@ class Supernote:
             
         return None
     
+    def send_file(self, path: Path, inbox: str = "INBOX") -> str:
+        """Upload a file to the device's INBOX without overwriting; return its name on the device.
+
+        Raises SendError with a plain reason if the upload isn't confirmed by a fresh listing.
+        """
+        listing = self.list_files(inbox)
+        taken = {item["name"] for item in listing["fileList"]} if listing and "fileList" in listing else None
+        name = path.name
+        # A listing we can't read means we can't know the name is free: stamp it.
+        if taken is None or name in taken:
+            name = f"{path.stem}-{datetime.now():%Y%m%d-%H%M%S}{path.suffix}"
+        try:
+            with open(path, "rb") as f:
+                response = requests.post(
+                    f"{self.remote_root}/{inbox}",
+                    data=_MultipartFile(name, f, path.stat().st_size),
+                    headers={**self._get_headers(), "Content-Type": _MultipartFile.CONTENT_TYPE},
+                    timeout=(10, 300),  # connect, then wait for the device between bytes: a big PDF is not cut off
+                )
+            response.raise_for_status()
+        except (requests.RequestException, OSError) as e:
+            raise SendError(f"Error connecting to device: {e}") from e
+        listing = self.list_files(inbox)
+        if not listing or name not in {item["name"] for item in listing.get("fileList", [])}:
+            raise SendError(f"{name} did not show up in the Supernote INBOX.")
+        return name
+
     def _should_skip_file(self, remote_file_info: Dict, local_path: Path, force: bool = False, check_size: bool = True) -> bool:
         """Check if file should be skipped based on existence and size."""
         if force:

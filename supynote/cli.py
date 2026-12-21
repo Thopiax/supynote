@@ -46,6 +46,7 @@ Examples:
   supynote browse                  # Open device web interface
   supynote list                    # List all files on device
   supynote list Note               # List files in Note directory
+  supynote send book.pdf           # Send a PDF or EPUB to the device INBOX
   supynote download Note           # Download Note directory
   supynote download Note/file.note # Download specific file
   supynote convert file.note       # Convert .note file to PDF
@@ -81,6 +82,10 @@ Examples:
     list_parser = subparsers.add_parser("list", help="List files on device")
     list_parser.add_argument("directory", nargs="?", default="", help="Directory to list")
     
+    # Send command
+    send_parser = subparsers.add_parser("send", help="Send PDF or EPUB files to the device INBOX")
+    send_parser.add_argument("files", nargs="+", help="PDF or EPUB files to send")
+
     # Download command
     default_download_workers, default_conversion_workers = get_optimal_workers()
     download_parser = subparsers.add_parser("download", help="Download files from device")

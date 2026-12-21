@@ -11,6 +11,8 @@ from .commands.find_command import FindCommand
 from .commands.browse_command import BrowseCommand
 from .commands.info_command import InfoCommand
 from .commands.list_command import ListCommand
+from .commands.send_command import SendCommand
+from ...application.use_cases.send_files import SendFilesUseCase
 from .commands.commands import (
     DownloadCommand,
     ConvertCommand,
@@ -49,6 +51,8 @@ class DIContainer:
             discovery_service=self._discovery_service
         )
         
+        self._send_files_use_case = SendFilesUseCase(self._list_files_use_case)
+        
         # Use case for download and related operations
         self._download_use_case = DownloadUseCase(
             device_repository=self._device_repository,
@@ -60,6 +64,7 @@ class DIContainer:
         self._browse_command = BrowseCommand(self._browse_device_use_case)
         self._info_command = InfoCommand(self._get_device_info_use_case)
         self._list_command = ListCommand(self._list_files_use_case)
+        self._send_command = SendCommand(self._send_files_use_case)
         
         # Command handlers
         self._download_command = DownloadCommand(self._download_use_case)
@@ -87,6 +92,11 @@ class DIContainer:
     def list_command(self) -> ListCommand:
         """Get the list command handler."""
         return self._list_command
+    
+    @property
+    def send_command(self) -> SendCommand:
+        """Get the send command handler."""
+        return self._send_command
     
     @property
     def download_command(self) -> DownloadCommand:

@@ -11,7 +11,7 @@ class CommandDispatcher:
     # All commands now handled through DDD architecture
     DDD_COMMANDS = {
         'find', 'browse', 'info', 'list',
-        'download', 'convert', 'validate', 'ocr', 'merge'
+        'download', 'convert', 'validate', 'ocr', 'merge', 'send'
     }
     
     def __init__(self):
@@ -42,7 +42,8 @@ class CommandDispatcher:
             'convert': self._container.convert_command,
             'validate': self._container.validate_command,
             'ocr': self._container.ocr_command,
-            'merge': self._container.merge_command
+            'merge': self._container.merge_command,
+            'send': self._container.send_command
         }
         
         return bool(command_map[command].execute(args))
